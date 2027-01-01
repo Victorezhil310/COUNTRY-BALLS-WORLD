@@ -1,0 +1,22 @@
+services:
+  - type: web
+    name: country-world-renderer
+    runtime: python
+    plan: 1c-2g
+    region: singapore
+    numInstances: 1
+    buildCommand: pip install -r requirements.txt && python -m playwright install --with-deps chromium
+    startCommand: python run.py
+    healthCheckPath: /api/health
+    maxShutdownDelaySeconds: 120
+    disk:
+      name: country-world-data
+      mountPath: /opt/render/project/src/data
+      sizeGB: 10
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: PUBLIC_DEPLOYMENT
+        value: "true"
+      - key: RENDER_PROXY_TOKEN
+        sync: false

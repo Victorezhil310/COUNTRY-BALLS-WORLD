@@ -18,6 +18,17 @@ GEO_DIR = ASSETS_DIR / "geo"
 HISTORICAL_GEO_DIR = GEO_DIR / "historical"
 FLAGS_DIR = ASSETS_DIR / "flags"
 IS_VERCEL = bool(os.getenv("VERCEL"))
+IS_RENDER = bool(os.getenv("RENDER"))
+IS_PUBLIC_DEPLOYMENT = os.getenv("PUBLIC_DEPLOYMENT", "").strip().lower() == "true"
+RENDER_PROXY_TOKEN = os.getenv("RENDER_PROXY_TOKEN", "")
+PUBLIC_GENERATION_LIMITS = {
+    "resolutions": ["720p", "1080p"],
+    "fps": [24, 30],
+    "max_duration_sec": 60,
+    "jobs_per_ip_per_24h": 3,
+    "jobs_total_per_24h": 5,
+    "max_queued_or_running": 2,
+}
 DATA_DIR = Path("/tmp/country-world") if IS_VERCEL else BASE_DIR / "data"
 PROJECTS_DIR = DATA_DIR / "projects"
 SECRETS_FILE = DATA_DIR / "secrets.json"
@@ -146,11 +157,15 @@ def get_capabilities() -> Dict[str, Any]:
         "generation_available": not IS_VERCEL,
         "generation_message": VERCEL_RENDER_UNAVAILABLE_MESSAGE if IS_VERCEL else None,
         "storage_persistent": not IS_VERCEL,
+        "public_mode": IS_PUBLIC_DEPLOYMENT,
+        "public_generation_limits": PUBLIC_GENERATION_LIMITS if IS_PUBLIC_DEPLOYMENT else None,
         "zero_key_ready": not IS_VERCEL,
         "story_engine": {
             "active": (
                 "Unavailable on Vercel UI deployment"
                 if IS_VERCEL
+                else "Built-in engine with public limits"
+                if IS_PUBLIC_DEPLOYMENT
                 else "Gemini + Built-in Hybrid"
                 if gemini_key
                 else "Built-in Countryballs & Wikipedia History Engine"
@@ -158,8 +173,8 @@ def get_capabilities() -> Dict[str, Any]:
             "requires_api_key": False,
             "available": not IS_VERCEL,
         },
-        "gemini_configured": bool(gemini_key),
-        "gemini_key_masked": mask_key(gemini_key),
+        "gemini_configured": bool(gemini_key) and not IS_PUBLIC_DEPLOYMENT,
+        "gemini_key_masked": mask_key(gemini_key) if not IS_PUBLIC_DEPLOYMENT else None,
         "ffmpeg_available": bool(ffmpeg_exe and Path(ffmpeg_exe).exists()),
         "ffmpeg_path": ffmpeg_exe,
         "native_resolutions": list(RESOLUTION_MAP.keys()),
@@ -172,7 +187,7 @@ def get_capabilities() -> Dict[str, Any]:
             "gemini_tts": {
                 "model": "gemini-3.8-flash-tts",
                 "requires": "Gemini API Key (paid or quota-enabled)",
-                "available": bool(gemini_key) and not IS_VERCEL,
+                "available": bool(gemini_key) and not IS_VERCEL and not IS_PUBLIC_DEPLOYMENT,
             },
             "edge_neural_tts": {
                 "model": "Microsoft Edge Neural Voices",
@@ -184,7 +199,7 @@ def get_capabilities() -> Dict[str, Any]:
             "lyria_4": {
                 "model": "lyria-4",
                 "requires": "Gemini Paid Tier API Key ($0.10/song)",
-                "available": bool(gemini_key) and not IS_VERCEL,
+                "available": bool(gemini_key) and not IS_VERCEL and not IS_PUBLIC_DEPLOYMENT,
             },
             "procedural_studio_audio": {
                 "model": "Original Multi-Track Synth & Foley Engine",
@@ -196,12 +211,12 @@ def get_capabilities() -> Dict[str, Any]:
             "nano_banana_3": {
                 "model": "gemini-nano-banana-3",
                 "requires": "Gemini Paid Tier API Key",
-                "available": bool(gemini_key) and not IS_VERCEL,
+                "available": bool(gemini_key) and not IS_VERCEL and not IS_PUBLIC_DEPLOYMENT,
             }
         },
         "youtube": {
-            "client_secrets_configured": yt_secrets.exists(),
-            "oauth_connected": yt_token.exists(),
+            "client_secrets_configured": yt_secrets.exists() and not IS_PUBLIC_DEPLOYMENT,
+            "oauth_connected": yt_token.exists() and not IS_PUBLIC_DEPLOYMENT,
             "default_visibility": "private",
         },
     }

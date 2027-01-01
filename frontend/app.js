@@ -17,8 +17,8 @@ const state = {
   },
   capabilities: null,
   projects: [],
-  activeEventSource: null,
   activeJobId: null,
+  activePollTimer: null,
 };
 
 const qs = (sel) => document.querySelector(sel);
@@ -131,6 +131,37 @@ function renderCapabilities() {
     generateBtn.title = caps.generation_message;
     generateBtn.querySelector(".btn-generate-label").textContent = "RENDERING UNAVAILABLE";
     generateBtn.querySelector(".btn-generate-sub").textContent = "Use a persistent render backend to generate videos.";
+  } else if (caps.public_mode) {
+    const limits = caps.public_generation_limits;
+    gemPill.textContent = "Public Studio — Rate Limited";
+    gemPill.className = "status-pill status-warn";
+    qs("#deployment-notice").textContent =
+      `Public limits: ${limits.jobs_per_ip_per_24h} videos per network per 24 hours, ${limits.jobs_total_per_24h} total per 24 hours, and ${limits.max_queued_or_running} queued or running. Maximum ${limits.max_duration_sec}s, ${limits.resolutions.join("/")} and ${limits.fps.join("/")} FPS. Projects are visible to all visitors; account integrations and paid AI are disabled.`;
+    qs("#deployment-notice").hidden = false;
+    qs("#auto-badges").hidden = true;
+    qs("#auto-toggles").hidden = true;
+    qs("#account-integrations").hidden = true;
+    qs("#youtube-integrations").hidden = true;
+    qs("#advanced-generation-settings").hidden = true;
+    qs("#dubbing-settings").hidden = true;
+    qs("#library-heading").textContent = "Public Project Library";
+    qs("#library-description").textContent = "Generated projects and media are visible to all site visitors.";
+    qs("#library-empty-message").textContent = "No public videos have been generated yet.";
+
+    for (const [setting, allowed] of [
+      ["resolution", limits.resolutions],
+      ["fps", limits.fps],
+    ]) {
+      const allowedValues = new Set(allowed.map(String));
+      for (const button of document.querySelectorAll(`.segmented[data-setting="${setting}"] button`)) {
+        button.disabled = !allowedValues.has(button.dataset.value);
+      }
+    }
+    const durationSlider = qs("#dur-slider");
+    durationSlider.max = String(limits.max_duration_sec);
+    for (const button of document.querySelectorAll('.segmented[data-setting="duration_target"] button')) {
+      button.disabled = Number(button.dataset.value) > limits.max_duration_sec;
+    }
   } else if (caps.gemini_configured) {
     gemPill.textContent = `Gemini + Built-in Ready (${caps.gemini_key_masked})`;
     gemPill.className = "status-pill status-ok";
@@ -255,24 +286,29 @@ async function startGenerationJob() {
 }
 
 function watchProject(projectId) {
-  if (state.activeEventSource) {
-    state.activeEventSource.close();
-    state.activeEventSource = null;
-  }
+  clearTimeout(state.activePollTimer);
   state.activeJobId = projectId;
   qs("#generate-btn").disabled = true;
 
-  const es = new EventSource(`/api/projects/${projectId}/events`);
-  state.activeEventSource = es;
+  let failures = 0;
+  const poll = async () => {
+    if (state.activeJobId !== projectId) return;
+    try {
+      const proj = await api(`/api/projects/${projectId}`);
+      failures = 0;
+      updateLivePipeline(proj);
+      if (proj.status !== "completed" && proj.status !== "failed") {
+        state.activePollTimer = setTimeout(poll, 2500);
+        return;
+      }
 
-  es.onmessage = async (ev) => {
-    const proj = JSON.parse(ev.data);
-    updateLivePipeline(proj);
-    if (proj.status === "completed" || proj.status === "failed") {
-      es.close();
-      state.activeEventSource = null;
+      state.activeJobId = null;
       qs("#generate-btn").disabled = false;
-      await loadLibrary();
+      try {
+        await loadLibrary();
+      } catch (err) {
+        notify(`Video finished, but the library could not refresh: ${err.message}`, true);
+      }
       if (proj.status === "completed") {
         notify(`Finished: ${proj.topic_title || proj.id}`);
         if (state.settings.auto_download !== false && proj.video_url && lastAutoDownloadedId !== proj.id) {
@@ -296,13 +332,15 @@ function watchProject(projectId) {
           }
         }, 2000);
       }
+    } catch (err) {
+      failures += 1;
+      if (failures === 5) {
+        notify(`Could not reconnect to render status: ${err.message}`, true);
+      }
+      state.activePollTimer = setTimeout(poll, Math.min(15000, failures * 3000));
     }
   };
-  es.onerror = () => {
-    es.close();
-    state.activeEventSource = null;
-    qs("#generate-btn").disabled = false;
-  };
+  poll();
 }
 
 function renderLibrary() {
@@ -407,7 +445,7 @@ function renderLibrary() {
       });
       actions.appendChild(retryBtn);
     }
-    if (p.status !== "running") {
+    if (p.status !== "running" && !state.capabilities?.public_mode) {
       const delBtn = document.createElement("button");
       delBtn.type = "button";
       delBtn.className = "btn-danger-outline";
@@ -435,7 +473,9 @@ function openPreview(p) {
     .map((s) => `<li><a href="${s.url}" target="_blank" rel="noopener">${s.title || s.url}</a></li>`)
     .join("");
 
-  const ytSection = p.youtube_url
+  const ytSection = state.capabilities?.public_mode
+    ? `<p>YouTube uploads are disabled on this public studio.</p>`
+    : p.youtube_url
     ? `<p><strong>YouTube Link:</strong> <a href="${p.youtube_url}" target="_blank" rel="noopener">${p.youtube_url}</a> (${p.youtube_visibility})</p>`
     : `<button type="button" id="manual-yt-upload-btn" class="btn-primary">Upload to YouTube (${(p.youtube_visibility || "private").toUpperCase()})</button>`;
 
@@ -690,4 +730,19 @@ function bindEvents() {
 }
 
 bindEvents();
-loadAll().catch((err) => notify(`Failed to initialize studio: ${err.message}`, true));
+loadAll().catch((err) => {
+  const message = err.message || "Render backend is not configured.";
+  qs("#gemini-pill").textContent = "Render Backend Not Connected";
+  qs("#gemini-pill").className = "status-pill status-warn";
+  qs("#hero-heading").textContent = "Render Backend Not Connected";
+  qs("#hero-description").textContent = "The interface is online, but video generation is unavailable until the persistent Render service is connected.";
+  qs("#deployment-notice").textContent = message;
+  qs("#deployment-notice").hidden = false;
+  qs("#generate-btn").disabled = true;
+  qs("#generate-btn").querySelector(".btn-generate-label").textContent = "BACKEND NOT CONNECTED";
+  qs("#generate-btn").querySelector(".btn-generate-sub").textContent = "Configure the Render service and Vercel proxy to enable rendering.";
+  document.querySelectorAll(
+    '.controls-grid button, #dur-slider, #auto-download-toggle, #infinite-loop-toggle, #auto-upload-toggle, #refresh-library-btn'
+  ).forEach((control) => { control.disabled = true; });
+  notify(`Failed to connect to the render backend: ${message}`, true);
+});

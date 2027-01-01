@@ -3,14 +3,17 @@
 from __future__ import annotations
 
 import asyncio
+import hmac
 import json
 import os
+import re
 import shutil
+from threading import Lock
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, RedirectResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from sqlalchemy import desc
@@ -20,17 +23,30 @@ from backend.config import (
     FRONTEND_DIR,
     MAX_DURATION_SEC,
     MIN_DURATION_SEC,
+    IS_PUBLIC_DEPLOYMENT,
+    IS_RENDER,
+    PUBLIC_GENERATION_LIMITS,
     PROJECTS_DIR,
+    RENDER_PROXY_TOKEN,
     RESOLUTION_MAP,
     SUPPORTED_DUB_LANGUAGES,
     IS_VERCEL,
     VERCEL_RENDER_UNAVAILABLE_MESSAGE,
+    get_youtube_redirect_uri,
     clear_gemini_api_key,
     get_capabilities,
     get_youtube_client_secrets_path,
     set_gemini_api_key,
 )
-from backend.database import Project, SessionLocal, get_all_settings, init_db, update_settings
+from backend.database import (
+    Project,
+    SessionLocal,
+    get_all_settings,
+    init_db,
+    prune_expired_projects,
+    reserve_public_generation,
+    update_settings,
+)
 from backend.pipeline.youtube_engine import (
     complete_oauth_flow,
     disconnect_youtube,
@@ -39,12 +55,71 @@ from backend.pipeline.youtube_engine import (
     upload_video_to_youtube,
 )
 
+if IS_RENDER and not RENDER_PROXY_TOKEN:
+    raise RuntimeError("RENDER_PROXY_TOKEN must be configured before starting the Render service.")
+
 init_db()
 
 app = FastAPI(title="Country World AI Shorts Studio", version="1.0.0")
 app.mount("/static", StaticFiles(directory=str(FRONTEND_DIR)), name="static")
 
 _OAUTH_STATES: Dict[str, bool] = {}
+_PUBLIC_ADMISSION_LOCK = Lock()
+_PUBLIC_MEDIA_PATH = re.compile(
+    r"^/api/projects/[0-9a-f]{12}/(?:video|srt|vtt|thumbnail|dub/[a-z]{2}/(?:video|srt))$"
+)
+
+
+@app.middleware("http")
+async def require_vercel_proxy(request: Request, call_next):
+    public_media_request = (
+        IS_PUBLIC_DEPLOYMENT
+        and request.method == "GET"
+        and _PUBLIC_MEDIA_PATH.fullmatch(request.url.path) is not None
+    )
+    if IS_RENDER and request.url.path != "/api/health" and not public_media_request:
+        supplied = request.headers.get("x-render-proxy-token", "")
+        if not RENDER_PROXY_TOKEN or not hmac.compare_digest(supplied, RENDER_PROXY_TOKEN):
+            return JSONResponse(status_code=403, content={"detail": "Use the official studio URL."})
+    return await call_next(request)
+
+
+def _reject_public_integration_changes() -> None:
+    if IS_PUBLIC_DEPLOYMENT:
+        raise HTTPException(403, "Account integrations are disabled in public studio mode.")
+
+
+def _validate_public_generation(payload: GenerateRequest) -> None:
+    if payload.resolution not in PUBLIC_GENERATION_LIMITS["resolutions"]:
+        raise HTTPException(400, "Public generation supports 720p or 1080p.")
+    if payload.fps not in PUBLIC_GENERATION_LIMITS["fps"]:
+        raise HTTPException(400, "Public generation supports 24 or 30 FPS.")
+    if payload.duration_target > PUBLIC_GENERATION_LIMITS["max_duration_sec"]:
+        raise HTTPException(400, "Public generation is limited to 60 seconds.")
+    if payload.dub_languages:
+        raise HTTPException(400, "Dubbing is unavailable in public mode.")
+
+
+def _reserve_public_generation(request: Request) -> None:
+    if not IS_PUBLIC_DEPLOYMENT:
+        return
+    client_ip = request.headers.get("x-studio-client-ip", "")
+    if not client_ip or client_ip == "unknown":
+        raise HTTPException(503, "The gateway did not provide a trusted client address.")
+    fingerprint = hmac.new(
+        RENDER_PROXY_TOKEN.encode("utf-8"),
+        client_ip.encode("utf-8"),
+        "sha256",
+    ).hexdigest()
+    prune_expired_projects()
+    allowed, detail = reserve_public_generation(
+        fingerprint,
+        per_client_limit=PUBLIC_GENERATION_LIMITS["jobs_per_ip_per_24h"],
+        global_limit=PUBLIC_GENERATION_LIMITS["jobs_total_per_24h"],
+        active_limit=PUBLIC_GENERATION_LIMITS["max_queued_or_running"],
+    )
+    if not allowed:
+        raise HTTPException(429, detail, headers={"Retry-After": "3600"})
 
 
 class GenerateRequest(BaseModel):
@@ -94,18 +169,66 @@ def capabilities() -> Dict[str, Any]:
     }
     caps["min_duration_sec"] = MIN_DURATION_SEC
     caps["max_duration_sec"] = MAX_DURATION_SEC
-    caps["youtube_live"] = get_youtube_status()
+    caps["youtube_live"] = (
+        {
+            "client_secrets_configured": False,
+            "connected": False,
+            "disabled": True,
+            "redirect_uri": get_youtube_redirect_uri(),
+        }
+        if IS_PUBLIC_DEPLOYMENT
+        else get_youtube_status()
+    )
     return caps
 
 
 @app.get("/api/settings")
 def read_settings() -> Dict[str, Any]:
-    return get_all_settings()
+    settings = get_all_settings()
+    if IS_PUBLIC_DEPLOYMENT:
+        settings["auto_upload"] = False
+        settings["infinite_loop"] = False
+        settings["youtube_visibility"] = "private"
+        settings["enable_ai_backdrops"] = False
+        settings["dub_languages"] = []
+        settings["codec"] = "h264"
+        settings["tts_preference"] = "edge"
+        settings["music_preference"] = "procedural"
+        settings["resolution"] = "1080p"
+        settings["fps"] = 30
+        settings["duration_target"] = min(
+            settings.get("duration_target", 30),
+            PUBLIC_GENERATION_LIMITS["max_duration_sec"],
+        )
+    return settings
 
 
 @app.put("/api/settings")
 def write_settings(payload: SettingsUpdateRequest) -> Dict[str, Any]:
     patch = {k: v for k, v in payload.model_dump().items() if v is not None}
+    if IS_PUBLIC_DEPLOYMENT:
+        if any(patch.get(key) for key in ("auto_upload", "infinite_loop", "enable_ai_backdrops")):
+            raise HTTPException(403, "Upload, loop, and paid AI settings are disabled in public mode.")
+        if patch.get("youtube_visibility") not in (None, "private"):
+            raise HTTPException(403, "Public mode does not allow YouTube uploads.")
+        patch.pop("auto_upload", None)
+        patch.pop("infinite_loop", None)
+        patch.pop("enable_ai_backdrops", None)
+        patch.pop("youtube_visibility", None)
+        if "resolution" in patch and patch["resolution"] not in PUBLIC_GENERATION_LIMITS["resolutions"]:
+            raise HTTPException(400, "Public generation supports 720p or 1080p.")
+        if "fps" in patch and patch["fps"] not in PUBLIC_GENERATION_LIMITS["fps"]:
+            raise HTTPException(400, "Public generation supports 24 or 30 FPS.")
+        if "duration_target" in patch and patch["duration_target"] > PUBLIC_GENERATION_LIMITS["max_duration_sec"]:
+            raise HTTPException(400, "Public generation is limited to 60 seconds.")
+        if patch.get("dub_languages"):
+            raise HTTPException(400, "Dubbing is unavailable in public mode.")
+        if patch.get("codec") not in (None, "h264"):
+            raise HTTPException(400, "Public generation only supports H.264.")
+        if patch.get("tts_preference") not in (None, "auto", "edge"):
+            raise HTTPException(400, "Paid voice engines are disabled in public mode.")
+        if patch.get("music_preference") not in (None, "auto", "procedural"):
+            raise HTTPException(400, "Paid music engines are disabled in public mode.")
     if "resolution" in patch and patch["resolution"] not in RESOLUTION_MAP:
         raise HTTPException(400, "Invalid resolution")
     if "fps" in patch and patch["fps"] not in ALLOWED_FPS:
@@ -119,6 +242,7 @@ def write_settings(payload: SettingsUpdateRequest) -> Dict[str, Any]:
 
 @app.post("/api/secrets/gemini")
 def save_gemini_key(payload: GeminiKeyRequest) -> Dict[str, Any]:
+    _reject_public_integration_changes()
     key = payload.api_key.strip()
     if len(key) < 12:
         raise HTTPException(400, "API key looks invalid (too short).")
@@ -128,30 +252,52 @@ def save_gemini_key(payload: GeminiKeyRequest) -> Dict[str, Any]:
 
 @app.delete("/api/secrets/gemini")
 def remove_gemini_key() -> Dict[str, Any]:
+    _reject_public_integration_changes()
     clear_gemini_api_key()
     return get_capabilities()
 
 
 @app.post("/api/generate")
-def start_generation(payload: GenerateRequest) -> Dict[str, Any]:
+def start_generation(payload: GenerateRequest, request: Request) -> Dict[str, Any]:
     if IS_VERCEL:
         raise HTTPException(503, VERCEL_RENDER_UNAVAILABLE_MESSAGE)
+    if IS_PUBLIC_DEPLOYMENT:
+        _validate_public_generation(payload)
+
     from backend.pipeline.orchestrator import enqueue_generation
 
     settings = get_all_settings()
-    try:
-        proj = enqueue_generation(
-            resolution=payload.resolution,
-            fps=payload.fps,
-            duration_target=payload.duration_target,
-            auto_upload=payload.auto_upload,
-            dub_languages=payload.dub_languages if payload.dub_languages is not None else settings.get("dub_languages", []),
-            codec=payload.codec or settings.get("codec", "h264"),
-            youtube_visibility=payload.youtube_visibility or settings.get("youtube_visibility", "private"),
-        )
-        return proj
-    except Exception as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    def create_project() -> Dict[str, Any]:
+        if IS_PUBLIC_DEPLOYMENT:
+            _reserve_public_generation(request)
+        try:
+            return enqueue_generation(
+                resolution=payload.resolution,
+                fps=payload.fps,
+                duration_target=payload.duration_target,
+                auto_upload=False if IS_PUBLIC_DEPLOYMENT else payload.auto_upload,
+                dub_languages=(
+                    []
+                    if IS_PUBLIC_DEPLOYMENT
+                    else payload.dub_languages
+                    if payload.dub_languages is not None
+                    else settings.get("dub_languages", [])
+                ),
+                codec="h264" if IS_PUBLIC_DEPLOYMENT else payload.codec or settings.get("codec", "h264"),
+                youtube_visibility=(
+                    "private"
+                    if IS_PUBLIC_DEPLOYMENT
+                    else payload.youtube_visibility or settings.get("youtube_visibility", "private")
+                ),
+            )
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    if IS_PUBLIC_DEPLOYMENT:
+        with _PUBLIC_ADMISSION_LOCK:
+            return create_project()
+    return create_project()
 
 
 @app.get("/api/projects")
@@ -203,19 +349,43 @@ async def stream_project_events(project_id: str, request: Request) -> StreamingR
 
 
 @app.post("/api/projects/{project_id}/retry")
-def retry_project(project_id: str) -> Dict[str, Any]:
+def retry_project(project_id: str, request: Request) -> Dict[str, Any]:
     if IS_VERCEL:
         raise HTTPException(503, VERCEL_RENDER_UNAVAILABLE_MESSAGE)
     from backend.pipeline.orchestrator import retry_generation
 
-    try:
-        return retry_generation(project_id)
-    except Exception as exc:
-        raise HTTPException(400, str(exc)) from exc
+    def retry() -> Dict[str, Any]:
+        if IS_PUBLIC_DEPLOYMENT:
+            with SessionLocal() as db:
+                proj = db.get(Project, project_id)
+                if not proj:
+                    raise HTTPException(404, "Project not found")
+                if proj.status in ("queued", "running"):
+                    raise HTTPException(409, "Project is already queued or running.")
+                _validate_public_generation(
+                    GenerateRequest(
+                        resolution=proj.resolution,
+                        fps=proj.fps,
+                        duration_target=proj.duration_target,
+                        dub_languages=json.loads(proj.dub_languages_json or "[]"),
+                    )
+                )
+            _reserve_public_generation(request)
+
+        try:
+            return retry_generation(project_id)
+        except Exception as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    if IS_PUBLIC_DEPLOYMENT:
+        with _PUBLIC_ADMISSION_LOCK:
+            return retry()
+    return retry()
 
 
 @app.delete("/api/projects/{project_id}")
 def delete_project(project_id: str) -> Dict[str, Any]:
+    _reject_public_integration_changes()
     with SessionLocal() as db:
         proj = db.get(Project, project_id)
         if not proj:
@@ -303,6 +473,7 @@ def download_dub_srt(project_id: str, lang: str) -> FileResponse:
 
 @app.post("/api/projects/{project_id}/upload")
 def upload_project_to_youtube(project_id: str) -> Dict[str, Any]:
+    _reject_public_integration_changes()
     with SessionLocal() as db:
         proj = db.get(Project, project_id)
         if not proj:
@@ -340,11 +511,19 @@ def upload_project_to_youtube(project_id: str) -> Dict[str, Any]:
 
 @app.get("/api/youtube/status")
 def youtube_status() -> Dict[str, Any]:
+    if IS_PUBLIC_DEPLOYMENT:
+        return {
+            "client_secrets_configured": False,
+            "connected": False,
+            "disabled": True,
+            "redirect_uri": get_youtube_redirect_uri(),
+        }
     return get_youtube_status()
 
 
 @app.post("/api/youtube/client-secrets")
 async def upload_client_secrets(file: UploadFile = File(...)) -> Dict[str, Any]:
+    _reject_public_integration_changes()
     raw = await file.read()
     try:
         parsed = json.loads(raw.decode("utf-8"))
@@ -360,6 +539,7 @@ async def upload_client_secrets(file: UploadFile = File(...)) -> Dict[str, Any]:
 
 @app.get("/api/youtube/oauth/start")
 def youtube_oauth_start() -> Dict[str, Any]:
+    _reject_public_integration_changes()
     try:
         url, state = start_oauth_flow()
         _OAUTH_STATES[state] = True
@@ -370,6 +550,7 @@ def youtube_oauth_start() -> Dict[str, Any]:
 
 @app.get("/api/youtube/oauth/callback")
 def youtube_oauth_callback(code: str, state: Optional[str] = None) -> RedirectResponse:
+    _reject_public_integration_changes()
     if state and state in _OAUTH_STATES:
         _OAUTH_STATES.pop(state, None)
     complete_oauth_flow(code, state=state)
@@ -378,5 +559,6 @@ def youtube_oauth_callback(code: str, state: Optional[str] = None) -> RedirectRe
 
 @app.post("/api/youtube/disconnect")
 def youtube_disconnect() -> Dict[str, Any]:
+    _reject_public_integration_changes()
     disconnect_youtube()
     return get_youtube_status()

@@ -3,22 +3,28 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+import os
+import shutil
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
 from sqlalchemy import (
     Boolean,
     Column,
     DateTime,
+    Index,
     Integer,
     String,
     Text,
     create_engine,
+    delete,
     desc,
+    func,
+    select,
 )
 from sqlalchemy.orm import declarative_base, sessionmaker
 
-from backend.config import DATA_DIR
+from backend.config import DATA_DIR, PROJECTS_DIR
 
 DB_PATH = DATA_DIR / "studio.db"
 ENGINE = create_engine(
@@ -99,6 +105,23 @@ class Project(Base):
             except Exception:
                 return default
 
+        media_base_url = os.getenv("RENDER_EXTERNAL_URL", "").rstrip("/")
+
+        def _media_url(path: Optional[str]) -> Optional[str]:
+            if not path:
+                return None
+            relative = f"/api/projects/{self.id}/{path}"
+            return f"{media_base_url}{relative}" if media_base_url else relative
+
+        dubbed_outputs = _loads(self.dubbed_outputs_json, {})
+        if media_base_url:
+            for output in dubbed_outputs.values():
+                if not isinstance(output, dict):
+                    continue
+                for key in ("video_url", "srt_url"):
+                    if output.get(key, "").startswith("/"):
+                        output[key] = f"{media_base_url}{output[key]}"
+
         return {
             "id": self.id,
             "status": self.status,
@@ -128,14 +151,14 @@ class Project(Base):
             "fact_check": _loads(self.fact_check_json, None),
             "metadata": _loads(self.metadata_json, None),
             "qa_report": _loads(self.qa_report_json, None),
-            "dubbed_outputs": _loads(self.dubbed_outputs_json, {}),
+            "dubbed_outputs": dubbed_outputs,
             "stage_logs": _loads(self.stage_logs_json, []),
             "has_video": bool(self.video_path),
             "has_srt": bool(self.srt_path),
             "has_thumbnail": bool(self.thumbnail_path),
-            "video_url": f"/api/projects/{self.id}/video" if self.video_path else None,
-            "srt_url": f"/api/projects/{self.id}/srt" if self.srt_path else None,
-            "thumbnail_url": f"/api/projects/{self.id}/thumbnail" if self.thumbnail_path else None,
+            "video_url": _media_url("video") if self.video_path else None,
+            "srt_url": _media_url("srt") if self.srt_path else None,
+            "thumbnail_url": _media_url("thumbnail") if self.thumbnail_path else None,
             "upload_status": self.upload_status,
             "youtube_video_id": self.youtube_video_id,
             "youtube_url": self.youtube_url,
@@ -146,6 +169,90 @@ class Project(Base):
             "updated_at": self.updated_at.isoformat() if self.updated_at else None,
             "completed_at": self.completed_at.isoformat() if self.completed_at else None,
         }
+
+
+class PublicGenerationUsage(Base):
+    __tablename__ = "public_generation_usage"
+    __table_args__ = (
+        Index("ix_public_generation_usage_created_at", "created_at"),
+        Index("ix_public_generation_usage_fingerprint_created", "client_fingerprint", "created_at"),
+    )
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    client_fingerprint = Column(String(64), nullable=False)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+
+def reserve_public_generation(
+    client_fingerprint: str,
+    *,
+    per_client_limit: int,
+    global_limit: int,
+    active_limit: int,
+) -> tuple[bool, str]:
+    now = utcnow()
+    cutoff = now - timedelta(hours=24)
+
+    with ENGINE.connect() as conn:
+        conn.exec_driver_sql("BEGIN IMMEDIATE")
+        conn.execute(delete(PublicGenerationUsage).where(PublicGenerationUsage.created_at < cutoff))
+
+        client_count = conn.scalar(
+            select(func.count())
+            .select_from(PublicGenerationUsage)
+            .where(
+                PublicGenerationUsage.client_fingerprint == client_fingerprint,
+                PublicGenerationUsage.created_at >= cutoff,
+            )
+        ) or 0
+        if client_count >= per_client_limit:
+            conn.commit()
+            return False, "This network has reached its daily video-generation limit. Try again later."
+
+        global_count = conn.scalar(
+            select(func.count())
+            .select_from(PublicGenerationUsage)
+            .where(PublicGenerationUsage.created_at >= cutoff)
+        ) or 0
+        if global_count >= global_limit:
+            conn.commit()
+            return False, "The studio has reached its daily public generation limit. Try again later."
+
+        active_count = conn.scalar(
+            select(func.count())
+            .select_from(Project)
+            .where(Project.status.in_(("queued", "running")))
+        ) or 0
+        if active_count >= active_limit:
+            conn.commit()
+            return False, "The public render queue is full. Try again when a video finishes."
+
+        conn.execute(
+            PublicGenerationUsage.__table__.insert().values(
+                client_fingerprint=client_fingerprint,
+                created_at=now,
+            )
+        )
+        conn.commit()
+    return True, ""
+
+
+def prune_expired_projects(retention_days: int = 7) -> int:
+    cutoff = utcnow() - timedelta(days=retention_days)
+    with SessionLocal() as db:
+        rows = (
+            db.query(Project)
+            .filter(Project.created_at < cutoff, Project.status.notin_(("queued", "running")))
+            .all()
+        )
+        project_ids = [row.id for row in rows]
+        for row in rows:
+            db.delete(row)
+        db.commit()
+
+    for project_id in project_ids:
+        shutil.rmtree(PROJECTS_DIR / project_id, ignore_errors=True)
+    return len(project_ids)
 
 
 class TopicHistory(Base):

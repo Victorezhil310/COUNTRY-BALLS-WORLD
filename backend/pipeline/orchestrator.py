@@ -15,6 +15,7 @@ from backend.config import (
     ALLOWED_FPS,
     MAX_DURATION_SEC,
     MIN_DURATION_SEC,
+    IS_PUBLIC_DEPLOYMENT,
     PROJECTS_DIR,
     RESOLUTION_MAP,
     SUPPORTED_DUB_LANGUAGES,
@@ -165,8 +166,8 @@ def retry_generation(project_id: str) -> Dict[str, Any]:
         proj = db.get(Project, project_id)
         if not proj:
             raise ValueError("Project not found.")
-        if proj.status == "running":
-            raise RuntimeError("Project is already running.")
+        if proj.status in ("queued", "running"):
+            raise RuntimeError("Project is already queued or running.")
         proj.status = "queued"
         proj.stage = "queued"
         proj.progress = 2
@@ -184,6 +185,10 @@ def _run_pipeline(project_id: str) -> None:
     work_dir = PROJECTS_DIR / project_id
     work_dir.mkdir(parents=True, exist_ok=True)
     settings = get_all_settings()
+    if IS_PUBLIC_DEPLOYMENT:
+        settings["tts_preference"] = "edge"
+        settings["music_preference"] = "procedural"
+        settings["enable_ai_backdrops"] = False
 
     with SessionLocal() as db:
         proj = db.get(Project, project_id)
@@ -192,13 +197,13 @@ def _run_pipeline(project_id: str) -> None:
         width, height = proj.width, proj.height
         target_fps = proj.fps
         duration_target = proj.duration_target
-        codec = proj.codec
-        auto_upload = proj.auto_upload
-        visibility = proj.youtube_visibility
-        dub_langs = json.loads(proj.dub_languages_json or "[]")
+        codec = "h264" if IS_PUBLIC_DEPLOYMENT else proj.codec
+        auto_upload = False if IS_PUBLIC_DEPLOYMENT else proj.auto_upload
+        visibility = "private" if IS_PUBLIC_DEPLOYMENT else proj.youtube_visibility
+        dub_langs = [] if IS_PUBLIC_DEPLOYMENT else json.loads(proj.dub_languages_json or "[]")
 
     try:
-        has_gemini = bool(get_gemini_api_key())
+        has_gemini = bool(get_gemini_api_key()) and not IS_PUBLIC_DEPLOYMENT
         script: Optional[StoryScript] = None
 
         if has_gemini:
