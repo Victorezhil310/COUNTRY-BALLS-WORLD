@@ -299,11 +299,11 @@ def init_db() -> None:
         for k, v in DEFAULT_SETTINGS.items():
             if not db.get(AppSettings, k):
                 db.add(AppSettings(key=k, value_json=json.dumps(v)))
-        # Recover any interrupted jobs from an unexpected crash on startup
-        interrupted = db.query(Project).filter(Project.status == "running").all()
+        # In-memory executor queues do not survive a server restart.
+        interrupted = db.query(Project).filter(Project.status.in_(("queued", "running"))).all()
         for proj in interrupted:
             proj.status = "failed"
-            proj.error_message = "Server restarted while generation was in progress. Click Retry to resume/regenerate."
+            proj.error_message = "Server restarted before generation could finish. Click Retry to regenerate."
         db.commit()
 
 

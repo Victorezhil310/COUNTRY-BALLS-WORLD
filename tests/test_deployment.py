@@ -77,6 +77,29 @@ def test_retry_does_not_enqueue_a_project_twice(monkeypatch, tmp_path):
         orchestrator.retry_generation("0123456789ab")
 
 
+def test_startup_marks_queued_and_running_jobs_retryable(monkeypatch, tmp_path):
+    engine = create_engine(f"sqlite:///{tmp_path / 'recovery.db'}")
+    database.Base.metadata.create_all(engine)
+    test_sessions = sessionmaker(bind=engine)
+    with test_sessions() as session:
+        session.add_all(
+            [
+                database.Project(id="0123456789ab", status="queued"),
+                database.Project(id="abcdef012345", status="running"),
+            ]
+        )
+        session.commit()
+
+    monkeypatch.setattr(database, "ENGINE", engine)
+    monkeypatch.setattr(database, "SessionLocal", test_sessions)
+    database.init_db()
+
+    with test_sessions() as session:
+        projects = session.query(database.Project).order_by(database.Project.id).all()
+        assert [project.status for project in projects] == ["failed", "failed"]
+        assert all("Click Retry" in project.error_message for project in projects)
+
+
 def test_render_api_requires_the_gateway_token(monkeypatch):
     from backend import main
 
