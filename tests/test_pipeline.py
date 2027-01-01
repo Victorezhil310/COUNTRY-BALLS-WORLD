@@ -10,6 +10,7 @@ import cv2
 import httpx
 import numpy as np
 import pytest
+import soundfile as sf
 
 from backend.config import DATA_DIR, RESOLUTION_MAP
 from backend.database import init_db
@@ -73,6 +74,35 @@ def test_api_endpoints_and_honest_missing_key_error():
             assert r_bad.status_code == 400
 
     asyncio.run(_run())
+
+
+def test_audio_mixer_pads_music_that_is_one_sample_short(tmp_path: Path, monkeypatch):
+    from backend.pipeline import audio_engine
+
+    sample_count = 12001
+    narration_path = tmp_path / "narration.wav"
+    sf.write(narration_path, np.zeros(sample_count, dtype=np.float32), 48000)
+    monkeypatch.setattr(
+        audio_engine,
+        "_synthesize_procedural_music",
+        lambda mood, duration_sec, sr: np.zeros((sample_count - 1, 2), dtype=np.float32),
+    )
+
+    mixed_path, engine = mix_audio_tracks(
+        narration_path,
+        [],
+        [],
+        "cinematic",
+        "Test topic",
+        tmp_path,
+        enable_music=True,
+        music_preference="procedural",
+    )
+
+    mixed_audio, sample_rate = sf.read(mixed_path, dtype="float32")
+    assert engine == "procedural_studio_audio"
+    assert sample_rate == 48000
+    assert len(mixed_audio) == sample_count
 
 
 def test_vercel_preview_serves_ui_and_explicitly_disables_generation(monkeypatch):

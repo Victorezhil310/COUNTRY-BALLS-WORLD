@@ -222,9 +222,15 @@ def mix_audio_tracks(
                     "Lyria 4 music generation failed (requires Paid tier Gemini API key). "
                     "Switch Music Engine to Auto or Procedural Studio in Settings."
                 )
-            music_stereo = _synthesize_procedural_music(music_mood, duration_sec, sr=sr)[:n_samples]
+            music_stereo = _synthesize_procedural_music(music_mood, duration_sec, sr=sr)
             engine_used = "procedural_studio_audio"
 
+        if music_stereo.shape[0] < n_samples:
+            music_stereo = np.pad(
+                music_stereo,
+                ((0, n_samples - music_stereo.shape[0]), (0, 0)),
+            )
+        music_stereo = music_stereo[:n_samples]
         music_stereo = np.nan_to_num(music_stereo, nan=0.0, posinf=0.0, neginf=0.0)
         speech_env = uniform_filter1d(np.abs(nar_data), size=int(0.20 * sr))
         denom = max(1e-4, float(np.percentile(speech_env, 85)))
