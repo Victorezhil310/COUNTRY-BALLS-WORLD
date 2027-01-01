@@ -13,7 +13,7 @@
       <div class="brand-orb" aria-hidden="true"></div>
       <div>
         <span class="brand-title">COUNTRY WORLD AI</span>
-        <span class="brand-sub">Automated Countryballs &amp; History Shorts Studio</span>
+        <span class="brand-sub" id="brand-sub">Automated Countryballs &amp; History Shorts Studio</span>
       </div>
     </div>
 
@@ -28,7 +28,7 @@
     <!-- Hero Generation Console -->
     <section class="studio-hero" aria-labelledby="hero-heading">
       <div class="hero-copy">
-        <p class="eyebrow">9:16 VERTICAL SHORTS • FULL AUTO PIPELINE</p>
+        <p class="eyebrow" id="deployment-eyebrow">9:16 VERTICAL SHORTS • FULL AUTO PIPELINE</p>
         <h1 id="hero-heading">Select Quality. Press Generate.</h1>
         <p class="hero-desc" id="hero-description">
           Topic discovery, fact-checking, Countryball animation, historical maps, voice-over, captions, music, thumbnail, and YouTube upload run automatically.
@@ -76,7 +76,7 @@
       </div>
 
       <div class="auto-bar">
-        <div class="auto-badges" aria-label="Automated defaults enabled">
+        <div class="auto-badges" id="auto-badges" aria-label="Automated defaults enabled">
           <span class="chip">9:16 Vertical</span>
           <span class="chip">English Default</span>
           <span class="chip">Auto Topic</span>
@@ -86,7 +86,7 @@
           <span class="chip">Auto Music &amp; SFX</span>
         </div>
 
-        <div class="auto-toggles">
+        <div class="auto-toggles" id="auto-toggles">
           <label class="upload-switch">
             <input type="checkbox" id="auto-download-toggle" checked>
             <span>Auto-Download MP4</span>
@@ -155,13 +155,13 @@
       <div class="section-head">
         <div>
           <h2 id="library-heading">Generated Video Library</h2>
-          <p class="section-sub">All produced Countryballs &amp; History Shorts, subtitles, thumbnails, and upload status.</p>
+          <p class="section-sub" id="library-description">All produced Countryballs &amp; History Shorts, subtitles, thumbnails, and upload status.</p>
         </div>
         <button type="button" id="refresh-library-btn" class="btn-secondary">Refresh</button>
       </div>
 
       <div id="library-empty" class="empty-state" hidden>
-        <p>No videos generated yet. Choose your quality above and press <strong>GENERATE VIDEO</strong>.</p>
+        <p id="library-empty-message">No videos generated yet. Choose your quality above and press <strong>GENERATE VIDEO</strong>.</p>
       </div>
 
       <div id="library-grid" class="library-grid"></div>

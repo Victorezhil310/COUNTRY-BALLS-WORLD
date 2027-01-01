@@ -111,6 +111,8 @@ function renderCapabilities() {
   if (caps.generation_available === false) {
     gemPill.textContent = "Vercel UI Preview — Rendering Unavailable";
     gemPill.className = "status-pill status-warn";
+    qs("#brand-sub").textContent = "Studio UI Preview";
+    qs("#deployment-eyebrow").textContent = "STUDIO UI PREVIEW • RENDERER DISABLED";
     qs("#hero-heading").textContent = "Studio Preview — Rendering Disabled";
     qs("#hero-description").textContent =
       "This Vercel deployment provides the studio interface only. Video generation and persistent project storage require a dedicated backend.";
@@ -118,6 +120,13 @@ function renderCapabilities() {
       `${caps.generation_message} Studio settings and secrets use temporary storage and may not persist.`;
     qs("#deployment-notice").hidden = false;
     qs("#gemini-key-status").textContent = "AI generation is unavailable on this Vercel UI deployment.";
+    qs("#auto-badges").hidden = true;
+    qs("#auto-toggles").hidden = true;
+    qs("#library-heading").textContent = "Project Library — Preview";
+    qs("#library-description").textContent =
+      "Video projects are generated and stored by a persistent backend, which is not connected to this preview.";
+    qs("#library-empty-message").textContent =
+      "No generated videos are available in this Vercel UI preview.";
     generateBtn.disabled = true;
     generateBtn.title = caps.generation_message;
     generateBtn.querySelector(".btn-generate-label").textContent = "RENDERING UNAVAILABLE";
