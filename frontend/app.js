@@ -107,7 +107,22 @@ function renderCapabilities() {
   if (!caps) return;
 
   const gemPill = qs("#gemini-pill");
-  if (caps.gemini_configured) {
+  const generateBtn = qs("#generate-btn");
+  if (caps.generation_available === false) {
+    gemPill.textContent = "Vercel UI Preview — Rendering Unavailable";
+    gemPill.className = "status-pill status-warn";
+    qs("#hero-heading").textContent = "Studio Preview — Rendering Disabled";
+    qs("#hero-description").textContent =
+      "This Vercel deployment provides the studio interface only. Video generation and persistent project storage require a dedicated backend.";
+    qs("#deployment-notice").textContent =
+      `${caps.generation_message} Studio settings and secrets use temporary storage and may not persist.`;
+    qs("#deployment-notice").hidden = false;
+    qs("#gemini-key-status").textContent = "AI generation is unavailable on this Vercel UI deployment.";
+    generateBtn.disabled = true;
+    generateBtn.title = caps.generation_message;
+    generateBtn.querySelector(".btn-generate-label").textContent = "RENDERING UNAVAILABLE";
+    generateBtn.querySelector(".btn-generate-sub").textContent = "Use a persistent render backend to generate videos.";
+  } else if (caps.gemini_configured) {
     gemPill.textContent = `Gemini + Built-in Ready (${caps.gemini_key_masked})`;
     gemPill.className = "status-pill status-ok";
     qs("#gemini-key-status").textContent = `Configured on backend (${caps.gemini_key_masked}).`;

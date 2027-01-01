@@ -21,7 +21,7 @@ A production-grade, automated 9:16 YouTube Shorts production platform powered by
 
 ## Vercel
 
-The FastAPI entrypoint is configured for Vercel. Runtime database, cache, and generated-file writes use `/tmp` there because the deployment bundle is read-only. Vercel temporary storage is not durable or shared across function instances, and serverless functions are not a durable background-rendering worker. Use a persistent host with durable storage and a worker process for reliable video generation, project history, and downloads.
+Vercel serves the studio UI and lightweight API only. Video generation and retry endpoints are explicitly disabled there because the renderer exceeds Vercel's function bundle limit and requires a durable background worker. Runtime state uses temporary `/tmp` storage, so settings and secrets may not persist across function instances. Use a persistent host with durable storage and a worker process for video generation, project history, and downloads. Full local installations continue to use `requirements.txt`; the `studio` optional dependency group in `pyproject.toml` lists the renderer dependencies omitted from Vercel.
 
 ## API Keys, Credits & External Services
 

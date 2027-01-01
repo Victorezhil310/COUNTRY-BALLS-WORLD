@@ -17,12 +17,17 @@ ASSETS_DIR = BACKEND_DIR / "assets"
 GEO_DIR = ASSETS_DIR / "geo"
 HISTORICAL_GEO_DIR = GEO_DIR / "historical"
 FLAGS_DIR = ASSETS_DIR / "flags"
-DATA_DIR = Path("/tmp/country-world") if os.getenv("VERCEL") else BASE_DIR / "data"
+IS_VERCEL = bool(os.getenv("VERCEL"))
+DATA_DIR = Path("/tmp/country-world") if IS_VERCEL else BASE_DIR / "data"
 PROJECTS_DIR = DATA_DIR / "projects"
 SECRETS_FILE = DATA_DIR / "secrets.json"
 YOUTUBE_TOKEN_FILE = DATA_DIR / "youtube_token.json"
 YOUTUBE_CLIENT_SECRETS_DEFAULT = DATA_DIR / "youtube_client_secrets.json"
 FRONTEND_DIR = BASE_DIR / "frontend"
+VERCEL_RENDER_UNAVAILABLE_MESSAGE = (
+    "Video rendering is disabled on this Vercel UI deployment. "
+    "Use a persistent backend with a render worker to generate videos."
+)
 
 # Load .env once on import
 load_dotenv(BASE_DIR / ".env")
@@ -138,11 +143,20 @@ def get_capabilities() -> Dict[str, Any]:
     hist_count = len(list(HISTORICAL_GEO_DIR.glob("*.geojson"))) if HISTORICAL_GEO_DIR.exists() else 0
 
     return {
-        "zero_key_ready": True,
+        "generation_available": not IS_VERCEL,
+        "generation_message": VERCEL_RENDER_UNAVAILABLE_MESSAGE if IS_VERCEL else None,
+        "storage_persistent": not IS_VERCEL,
+        "zero_key_ready": not IS_VERCEL,
         "story_engine": {
-            "active": "Gemini + Built-in Hybrid" if gemini_key else "Built-in Countryballs & Wikipedia History Engine",
+            "active": (
+                "Unavailable on Vercel UI deployment"
+                if IS_VERCEL
+                else "Gemini + Built-in Hybrid"
+                if gemini_key
+                else "Built-in Countryballs & Wikipedia History Engine"
+            ),
             "requires_api_key": False,
-            "available": True,
+            "available": not IS_VERCEL,
         },
         "gemini_configured": bool(gemini_key),
         "gemini_key_masked": mask_key(gemini_key),
@@ -158,31 +172,31 @@ def get_capabilities() -> Dict[str, Any]:
             "gemini_tts": {
                 "model": "gemini-3.8-flash-tts",
                 "requires": "Gemini API Key (paid or quota-enabled)",
-                "available": bool(gemini_key),
+                "available": bool(gemini_key) and not IS_VERCEL,
             },
             "edge_neural_tts": {
                 "model": "Microsoft Edge Neural Voices",
                 "requires": "Internet connectivity",
-                "available": True,
+                "available": not IS_VERCEL,
             },
         },
         "music_engines": {
             "lyria_4": {
                 "model": "lyria-4",
                 "requires": "Gemini Paid Tier API Key ($0.10/song)",
-                "available": bool(gemini_key),
+                "available": bool(gemini_key) and not IS_VERCEL,
             },
             "procedural_studio_audio": {
                 "model": "Original Multi-Track Synth & Foley Engine",
                 "requires": "Local NumPy/SciPy (Zero external cost)",
-                "available": True,
+                "available": not IS_VERCEL,
             },
         },
         "image_enhancement": {
             "nano_banana_3": {
                 "model": "gemini-nano-banana-3",
                 "requires": "Gemini Paid Tier API Key",
-                "available": bool(gemini_key),
+                "available": bool(gemini_key) and not IS_VERCEL,
             }
         },
         "youtube": {

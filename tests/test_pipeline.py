@@ -75,6 +75,33 @@ def test_api_endpoints_and_honest_missing_key_error():
     asyncio.run(_run())
 
 
+def test_vercel_preview_serves_ui_and_explicitly_disables_generation(monkeypatch):
+    from backend import config
+    from backend import main as main_module
+
+    monkeypatch.setattr(config, "IS_VERCEL", True)
+    monkeypatch.setattr(main_module, "IS_VERCEL", True)
+
+    async def _run():
+        import httpx
+
+        transport = httpx.ASGITransport(app=main_module.app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+            assert (await client.get("/")).status_code == 200
+            assert (await client.get("/static/app.js")).status_code == 200
+
+            capabilities = (await client.get("/api/capabilities")).json()
+            assert capabilities["generation_available"] is False
+            assert capabilities["storage_persistent"] is False
+            assert capabilities["story_engine"]["available"] is False
+
+            response = await client.post("/api/generate", json={})
+            assert response.status_code == 503
+            assert "disabled on this Vercel UI deployment" in response.json()["detail"]
+
+    asyncio.run(_run())
+
+
 def test_builtin_zero_key_story_durations_and_metadata():
     from backend.pipeline.builtin_story_engine import generate_builtin_story
     from backend.pipeline.metadata_engine import generate_youtube_metadata

@@ -23,18 +23,14 @@ from backend.config import (
     PROJECTS_DIR,
     RESOLUTION_MAP,
     SUPPORTED_DUB_LANGUAGES,
+    IS_VERCEL,
+    VERCEL_RENDER_UNAVAILABLE_MESSAGE,
     clear_gemini_api_key,
     get_capabilities,
     get_youtube_client_secrets_path,
     set_gemini_api_key,
 )
 from backend.database import Project, SessionLocal, get_all_settings, init_db, update_settings
-from backend.pipeline.orchestrator import (
-    enqueue_generation,
-    retry_generation,
-    subscribe_project_events,
-    unsubscribe_project_events,
-)
 from backend.pipeline.youtube_engine import (
     complete_oauth_flow,
     disconnect_youtube,
@@ -138,6 +134,10 @@ def remove_gemini_key() -> Dict[str, Any]:
 
 @app.post("/api/generate")
 def start_generation(payload: GenerateRequest) -> Dict[str, Any]:
+    if IS_VERCEL:
+        raise HTTPException(503, VERCEL_RENDER_UNAVAILABLE_MESSAGE)
+    from backend.pipeline.orchestrator import enqueue_generation
+
     settings = get_all_settings()
     try:
         proj = enqueue_generation(
@@ -172,6 +172,10 @@ def get_project(project_id: str) -> Dict[str, Any]:
 
 @app.get("/api/projects/{project_id}/events")
 async def stream_project_events(project_id: str, request: Request) -> StreamingResponse:
+    if IS_VERCEL:
+        raise HTTPException(503, VERCEL_RENDER_UNAVAILABLE_MESSAGE)
+    from backend.pipeline.orchestrator import subscribe_project_events, unsubscribe_project_events
+
     loop = asyncio.get_running_loop()
     queue = subscribe_project_events(project_id, loop)
 
@@ -200,6 +204,10 @@ async def stream_project_events(project_id: str, request: Request) -> StreamingR
 
 @app.post("/api/projects/{project_id}/retry")
 def retry_project(project_id: str) -> Dict[str, Any]:
+    if IS_VERCEL:
+        raise HTTPException(503, VERCEL_RENDER_UNAVAILABLE_MESSAGE)
+    from backend.pipeline.orchestrator import retry_generation
+
     try:
         return retry_generation(project_id)
     except Exception as exc:
