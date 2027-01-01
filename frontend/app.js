@@ -548,6 +548,18 @@ async function loadLibrary() {
 }
 
 async function loadAll() {
+  document.querySelectorAll(
+    '.controls-grid button, #dur-slider, #auto-download-toggle, #infinite-loop-toggle, #auto-upload-toggle, #refresh-library-btn'
+  ).forEach((control) => { control.disabled = false; });
+  const genBtn = qs("#generate-btn");
+  if (genBtn) {
+    genBtn.disabled = false;
+    const label = genBtn.querySelector(".btn-generate-label");
+    const sub = genBtn.querySelector(".btn-generate-sub");
+    if (label) label.textContent = "GENERATE VIDEO";
+    if (sub) sub.textContent = "Creates story, characters, maps, audio, captions & MP4";
+  }
+
   const [settings, caps] = await Promise.all([api("/api/settings"), api("/api/capabilities")]);
   state.settings = settings;
   state.capabilities = caps;

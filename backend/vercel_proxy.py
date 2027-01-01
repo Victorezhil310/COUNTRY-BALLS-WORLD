@@ -37,7 +37,7 @@ def serve_index() -> FileResponse:
 def _backend_url() -> str:
     value = os.getenv("RENDER_BACKEND_URL", "").strip()
     parsed = urlsplit(value)
-    if parsed.scheme != "https" or not parsed.hostname or parsed.path not in ("", "/") or parsed.query or parsed.fragment:
+    if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.path not in ("", "/") or parsed.query or parsed.fragment:
         raise HTTPException(
             503,
             "The render backend is not connected. Configure RENDER_BACKEND_URL in Vercel.",
