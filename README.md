@@ -19,6 +19,10 @@ A production-grade, automated 9:16 YouTube Shorts production platform powered by
    ```
 4. Open `http://localhost:8000` in your browser, select **Resolution** & **FPS**, and press **GENERATE VIDEO**.
 
+## Vercel
+
+The FastAPI entrypoint is configured for Vercel. Runtime database, cache, and generated-file writes use `/tmp` there because the deployment bundle is read-only. Vercel temporary storage is not durable or shared across function instances, and serverless functions are not a durable background-rendering worker. Use a persistent host with durable storage and a worker process for reliable video generation, project history, and downloads.
+
 ## API Keys, Credits & External Services
 
 - **Zero-API-Key Mode (Enabled by Default)**:
