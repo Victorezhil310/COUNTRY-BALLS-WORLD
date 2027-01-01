@@ -1,0 +1,16 @@
+.env
+__pycache__/
+*.pyc
+.pytest_cache/
+data/projects/
+data/tile_cache/
+data/studio.db
+data/secrets.json
+data/youtube_token.json
+data/youtube_client_secrets.json
+backend/assets/tts/kokoro-*.onnx
+backend/assets/tts/voices-*.bin
+*.mp4
+*.wav
+*.mp3
+*.tgz

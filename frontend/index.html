@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="dark light">
+  <title>Country World AI — Automated Shorts Studio</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-orb" aria-hidden="true"></div>
+      <div>
+        <span class="brand-title">COUNTRY WORLD AI</span>
+        <span class="brand-sub">Automated Countryballs &amp; History Shorts Studio</span>
+      </div>
+    </div>
+
+    <div class="topbar-actions">
+      <span id="gemini-pill" class="status-pill status-ok">Built-in AI Ready</span>
+      <span id="youtube-pill" class="status-pill status-muted">YouTube Not Connected</span>
+      <button type="button" id="open-settings-btn" class="btn-secondary">Settings &amp; Connections</button>
+    </div>
+  </header>
+
+  <main class="shell">
+    <!-- Hero Generation Console -->
+    <section class="studio-hero" aria-labelledby="hero-heading">
+      <div class="hero-copy">
+        <p class="eyebrow">9:16 VERTICAL SHORTS • FULL AUTO PIPELINE</p>
+        <h1 id="hero-heading">Select Quality. Press Generate.</h1>
+        <p class="hero-desc">
+          Topic discovery, fact-checking, Countryball animation, historical maps, voice-over, captions, music, thumbnail, and YouTube upload run automatically.
+        </p>
+      </div>
+
+      <div class="controls-grid" role="group" aria-label="Video Quality Controls">
+        <div class="control-block">
+          <span class="control-label" id="res-label">Video Resolution</span>
+          <div class="segmented" role="radiogroup" aria-labelledby="res-label" data-setting="resolution">
+            <button type="button" role="radio" aria-checked="false" data-value="720p">720p HD</button>
+            <button type="button" role="radio" aria-checked="true" data-value="1080p" class="active">1080p Full HD</button>
+            <button type="button" role="radio" aria-checked="false" data-value="1440p">1440p 2K</button>
+            <button type="button" role="radio" aria-checked="false" data-value="4K">2160p 4K</button>
+          </div>
+        </div>
+
+        <div class="control-block">
+          <span class="control-label" id="fps-label">Frame Rate (FPS)</span>
+          <div class="segmented" role="radiogroup" aria-labelledby="fps-label" data-setting="fps">
+            <button type="button" role="radio" aria-checked="false" data-value="24">24 FPS</button>
+            <button type="button" role="radio" aria-checked="false" data-value="30">30 FPS</button>
+            <button type="button" role="radio" aria-checked="true" data-value="60" class="active">60 FPS</button>
+            <button type="button" role="radio" aria-checked="false" data-value="90">90 FPS</button>
+            <button type="button" role="radio" aria-checked="false" data-value="120">120 FPS</button>
+          </div>
+        </div>
+
+        <div class="control-block">
+          <div class="control-head">
+            <span class="control-label" id="dur-label">Duration</span>
+            <span id="dur-readout" class="dur-readout">30s</span>
+          </div>
+          <input type="range" id="dur-slider" class="dur-slider" min="15" max="300" step="5" value="30" aria-labelledby="dur-label">
+          <div class="segmented" role="radiogroup" aria-label="Duration Presets" data-setting="duration_target">
+            <button type="button" role="radio" aria-checked="false" data-value="15">15s</button>
+            <button type="button" role="radio" aria-checked="true" data-value="30" class="active">30s</button>
+            <button type="button" role="radio" aria-checked="false" data-value="60">1m</button>
+            <button type="button" role="radio" aria-checked="false" data-value="120">2m</button>
+            <button type="button" role="radio" aria-checked="false" data-value="180">3m</button>
+            <button type="button" role="radio" aria-checked="false" data-value="300">5m</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="auto-bar">
+        <div class="auto-badges" aria-label="Automated defaults enabled">
+          <span class="chip">9:16 Vertical</span>
+          <span class="chip">English Default</span>
+          <span class="chip">Auto Topic</span>
+          <span class="chip">Auto Fact-Check</span>
+          <span class="chip">Auto Captions</span>
+          <span class="chip">Auto Voice-Over</span>
+          <span class="chip">Auto Music &amp; SFX</span>
+        </div>
+
+        <div class="auto-toggles">
+          <label class="upload-switch">
+            <input type="checkbox" id="auto-download-toggle" checked>
+            <span>Auto-Download MP4</span>
+          </label>
+          <label class="upload-switch">
+            <input type="checkbox" id="infinite-loop-toggle">
+            <span>Infinite Auto-Loop (Continuous)</span>
+          </label>
+          <label class="upload-switch">
+            <input type="checkbox" id="auto-upload-toggle">
+            <span>Auto YouTube Upload (<strong id="vis-indicator">PRIVATE</strong>)</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="generate-cta-wrap">
+        <button type="button" id="generate-btn" class="btn-generate">
+          <span class="btn-generate-glow" aria-hidden="true"></span>
+          <span class="btn-generate-label">GENERATE VIDEO</span>
+          <span class="btn-generate-sub">Creates story, characters, maps, audio, captions &amp; MP4</span>
+        </button>
+      </div>
+
+      <!-- Live Pipeline Monitor (shown when generating) -->
+      <div id="live-pipeline" class="live-pipeline" hidden>
+        <div class="live-header">
+          <div>
+            <span class="live-badge" id="live-status-badge">RUNNING</span>
+            <h2 id="live-title" class="live-title">Initializing Automated Pipeline...</h2>
+          </div>
+          <span id="live-pct" class="live-pct">0%</span>
+        </div>
+
+        <label for="pipeline-progress" class="inclusively-hidden">Video generation progress</label>
+        <progress id="pipeline-progress" max="100" value="0"></progress>
+        <p id="live-stage-msg" class="live-msg" role="status" aria-live="polite">Preparing engines...</p>
+
+        <ol class="stage-steps" id="stage-steps">
+          <li data-stage="researching">Topic &amp; Research</li>
+          <li data-stage="scripting">Story Script</li>
+          <li data-stage="fact_checking">Fact-Check</li>
+          <li data-stage="voiceover">Voice-Over</li>
+          <li data-stage="captions">Captions (SRT)</li>
+          <li data-stage="audio_mix">Music &amp; SFX</li>
+          <li data-stage="rendering_scenes">Balls &amp; Maps</li>
+          <li data-stage="encoding">Render MP4</li>
+          <li data-stage="qa_check">QA Check</li>
+          <li data-stage="metadata_thumbnail">SEO &amp; Thumb</li>
+          <li data-stage="uploading">YouTube</li>
+        </ol>
+
+        <div id="live-complete-actions" class="live-complete-actions" hidden>
+          <a id="live-dl-mp4" class="btn-primary" href="#" download>Download Playable MP4</a>
+          <a id="live-dl-srt" class="btn-secondary" href="#" download>Download SRT</a>
+          <button type="button" id="live-preview-btn" class="btn-secondary">Preview Video</button>
+        </div>
+        <div id="loop-banner" class="loop-banner" hidden>
+          <span id="loop-banner-text">Infinite Auto-Loop Active — Next unique video starts automatically after completion.</span>
+          <button type="button" id="stop-loop-btn" class="btn-danger-outline">Stop Loop</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Automatic Video Library -->
+    <section class="library-section" aria-labelledby="library-heading">
+      <div class="section-head">
+        <div>
+          <h2 id="library-heading">Generated Video Library</h2>
+          <p class="section-sub">All produced Countryballs &amp; History Shorts, subtitles, thumbnails, and upload status.</p>
+        </div>
+        <button type="button" id="refresh-library-btn" class="btn-secondary">Refresh</button>
+      </div>
+
+      <div id="library-empty" class="empty-state" hidden>
+        <p>No videos generated yet. Choose your quality above and press <strong>GENERATE VIDEO</strong>.</p>
+      </div>
+
+      <div id="library-grid" class="library-grid"></div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span>Country World AI Studio • Original AI-generated storytelling, Natural Earth &amp; Historical Basemaps, Official YouTube Data API v3</span>
+  </footer>
+
+  <!-- Settings & Integrations Modal Dialog -->
+  <dialog id="settings-dialog" closedby="any" aria-labelledby="settings-title">
+    <div class="dialog-shell">
+      <div class="dialog-head">
+        <h1 id="settings-title">Studio Settings &amp; Connections</h1>
+        <form method="dialog">
+          <button type="submit" class="btn-icon" value="close" aria-label="Close settings">✕</button>
+        </form>
+      </div>
+
+      <div class="dialog-body">
+        <section class="settings-card">
+          <h2>1. Gemini AI API Key (Optional Upgrade)</h2>
+          <p class="muted">
+            Works 100% automatically with zero API keys using the Built-in Countryballs &amp; Wikipedia History Engine + Neural Voices. Optionally add a GEMINI_API_KEY (server-side only) for live Gemini LLM/Search, Gemini 3.8 TTS, Nano Banana 3 backdrops, and Lyria 4 music.
+          </p>
+          <div class="inline-form">
+            <input type="password" id="gemini-key-input" placeholder="Paste GEMINI_API_KEY (AIza...)" autocomplete="off">
+            <button type="button" id="save-gemini-btn" class="btn-primary">Save Key</button>
+            <button type="button" id="clear-gemini-btn" class="btn-danger-outline">Clear</button>
+          </div>
+          <p id="gemini-key-status" class="status-note"></p>
+        </section>
+
+        <section class="settings-card">
+          <h2>2. YouTube Channel OAuth 2.0</h2>
+          <p class="muted">
+            Official OAuth 2.0 upload integration. Default visibility is <strong>PRIVATE</strong> until you explicitly choose otherwise.
+          </p>
+          <div class="yt-box">
+            <div>
+              <p id="yt-conn-detail" class="status-note"></p>
+              <p class="muted small">Redirect URI: <code id="yt-redirect-uri">http://localhost:8000/api/youtube/oauth/callback</code></p>
+            </div>
+            <div class="yt-actions">
+              <label class="file-btn">
+                Upload client_secrets.json
+                <input type="file" id="yt-secrets-file" accept=".json,application/json" hidden>
+              </label>
+              <button type="button" id="yt-connect-btn" class="btn-primary">Connect YouTube</button>
+              <button type="button" id="yt-disconnect-btn" class="btn-danger-outline" hidden>Disconnect</button>
+            </div>
+          </div>
+          <div class="field-row">
+            <label for="yt-visibility-select">Upload Visibility</label>
+            <select id="yt-visibility-select">
+              <option value="private">Private (Recommended Default)</option>
+              <option value="unlisted">Unlisted</option>
+              <option value="public">Public (Immediate Publishing)</option>
+            </select>
+          </div>
+        </section>
+
+        <section class="settings-card">
+          <h2>3. Video Encoder &amp; AI Audio Engines</h2>
+          <div class="field-grid">
+            <div class="field-row">
+              <label for="codec-select">Video Codec</label>
+              <select id="codec-select">
+                <option value="h264">MP4 H.264 (Maximum Compatibility)</option>
+                <option value="h265">MP4 H.265 / HEVC (Compact 4K)</option>
+              </select>
+            </div>
+            <div class="field-row">
+              <label for="tts-select">Voice-Over Engine</label>
+              <select id="tts-select">
+                <option value="auto">Auto (Gemini 3.8 TTS if paid, else Edge Neural)</option>
+                <option value="edge">Edge Neural Voices (Free, Instant)</option>
+                <option value="gemini">Gemini 3.8 Flash TTS Only (Paid)</option>
+              </select>
+            </div>
+            <div class="field-row">
+              <label for="music-select">Music Engine</label>
+              <select id="music-select">
+                <option value="auto">Auto (Lyria 4 if paid, else Procedural Studio)</option>
+                <option value="procedural">Procedural Studio Synth &amp; Foley (Free)</option>
+                <option value="lyria">Lyria 4 AI Music Only (Paid)</option>
+              </select>
+            </div>
+            <div class="field-row">
+              <label class="checkbox-inline">
+                <input type="checkbox" id="ai-backdrops-toggle" checked>
+                <span>Use Nano Banana 3 AI Backdrops (when Paid tier available)</span>
+              </label>
+            </div>
+          </div>
+        </section>
+
+        <section class="settings-card">
+          <h2>4. Optional Multilingual Dubbing Versions</h2>
+          <p class="muted">
+            Generates separate localized MP4 + translated SRT subtitle files ready for regional channels or YouTube Studio multi-language audio.
+          </p>
+          <div id="dub-lang-grid" class="dub-grid"></div>
+        </section>
+
+        <section class="settings-card">
+          <h2>5. Engine Diagnostics</h2>
+          <pre id="capabilities-pre" class="diag-pre" tabindex="0">Loading diagnostics...</pre>
+        </section>
+      </div>
+
+      <div class="dialog-foot">
+        <form method="dialog">
+          <button type="submit" value="cancel" class="btn-secondary">Close</button>
+        </form>
+        <button type="button" id="save-settings-btn" class="btn-primary">Save Preferences</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Video Preview & Metadata Inspector Modal -->
+  <dialog id="preview-dialog" closedby="any" aria-labelledby="preview-title">
+    <div class="dialog-shell dialog-wide">
+      <div class="dialog-head">
+        <h1 id="preview-title">Video Production Inspector</h1>
+        <form method="dialog">
+          <button type="submit" class="btn-icon" value="close" aria-label="Close preview">✕</button>
+        </form>
+      </div>
+      <div id="preview-body" class="preview-body"></div>
+    </div>
+  </dialog>
+
+  <!-- Delete Confirmation Modal -->
+  <dialog id="confirm-delete-dialog" aria-labelledby="delete-title">
+    <div class="dialog-shell dialog-compact">
+      <h1 id="delete-title">Delete Generated Video?</h1>
+      <p class="muted">This permanently deletes the MP4, subtitles, thumbnail, and project files from disk.</p>
+      <form method="dialog" class="dialog-foot">
+        <button type="submit" value="cancel" class="btn-secondary" autofocus>Cancel</button>
+        <button type="submit" value="delete" class="btn-danger">Delete Forever</button>
+      </form>
+    </div>
+  </dialog>
+
+  <!-- Accessible Toast Region -->
+  <div id="toast-region" role="region" aria-label="Notifications" class="toast-region"></div>
+  <div id="sr-live" class="inclusively-hidden" aria-live="polite"></div>
+
+  <script type="module" src="/static/app.js"></script>
+</body>
+</html>
