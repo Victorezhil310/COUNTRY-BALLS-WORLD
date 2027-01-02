@@ -1,6 +1,8 @@
-// Country World AI Shorts Studio Frontend (Vanilla ESM)
+// Country World AI Shorts Studio Frontend (Vanilla ESM — Hybrid Backend + Live Browser Studio)
+import { idbDeleteProject, idbListProjects, runBrowserProduction } from "./studio_engine.js";
 
 const state = {
+  browserMode: false,
   settings: {
     resolution: "1080p",
     fps: 60,
@@ -93,10 +95,10 @@ function syncControlsUI() {
   qs("#loop-banner").hidden = !Boolean(state.settings.infinite_loop);
 }
 
-function triggerFileDownload(url) {
+function triggerFileDownload(url, filename = "") {
   const a = document.createElement("a");
   a.href = url;
-  a.download = "";
+  a.download = filename;
   document.body.appendChild(a);
   a.click();
   a.remove();
@@ -248,11 +250,14 @@ function updateLivePipeline(proj) {
   const completeBox = qs("#live-complete-actions");
   if (proj.status === "completed" && proj.video_url) {
     completeBox.hidden = false;
-    qs("#live-dl-mp4").href = `${proj.video_url}?download=1`;
+    const dlLink = qs("#live-dl-mp4");
+    dlLink.href = proj.browser_mode ? proj.video_url : `${proj.video_url}?download=1`;
+    dlLink.download = proj.filename || "";
     const srtBtn = qs("#live-dl-srt");
     if (proj.srt_url) {
       srtBtn.hidden = false;
       srtBtn.href = proj.srt_url;
+      srtBtn.download = proj.filename ? proj.filename.replace(/\.(mp4|webm)$/i, ".srt") : "";
     } else {
       srtBtn.hidden = true;
     }
@@ -265,7 +270,87 @@ function updateLivePipeline(proj) {
 let lastAutoDownloadedId = null;
 let loopTimerId = null;
 
+async function saveSettingPatch(patch) {
+  Object.assign(state.settings, patch);
+  if (state.browserMode) {
+    try { localStorage.setItem("cw_settings", JSON.stringify(state.settings)); } catch {}
+    return state.settings;
+  }
+  return await api("/api/settings", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(patch),
+  });
+}
+
+function hydrateBrowserProject(p) {
+  const video_url = p.video_blob ? URL.createObjectURL(p.video_blob) : p.video_url;
+  const srt_url = p.srt_blob ? URL.createObjectURL(p.srt_blob) : p.srt_url;
+  return {
+    ...p,
+    video_url,
+    srt_url,
+    thumbnail_url: p.thumbnail_data_url || p.thumbnail_url,
+  };
+}
+
 async function startGenerationJob() {
+  if (state.browserMode) {
+    const genBtn = qs("#generate-btn");
+    const canvasEl = qs("#live-canvas");
+    genBtn.disabled = true;
+    canvasEl.hidden = false;
+    updateLivePipeline({
+      id: "live",
+      status: "running",
+      stage: "researching",
+      progress: 4,
+      stage_message: "Starting real-time browser studio...",
+      resolution: state.settings.resolution,
+      fps: state.settings.fps,
+    });
+
+    try {
+      const saved = await runBrowserProduction({
+        resolution: state.settings.resolution,
+        fps: state.settings.fps,
+        durationTarget: Number(state.settings.duration_target),
+        canvasEl,
+        onProgress: (pct, msg) => {
+          updateLivePipeline({
+            id: "live",
+            status: "running",
+            stage: pct < 18 ? "researching" : pct < 92 ? "rendering_scenes" : "encoding",
+            progress: pct,
+            stage_message: msg,
+            resolution: state.settings.resolution,
+            fps: state.settings.fps,
+          });
+        },
+      });
+      const proj = hydrateBrowserProject(saved);
+      updateLivePipeline(proj);
+      await loadLibrary();
+      notify(`Finished: ${proj.topic_title}`);
+      if (state.settings.auto_download !== false && proj.video_url && lastAutoDownloadedId !== proj.id) {
+        lastAutoDownloadedId = proj.id;
+        triggerFileDownload(proj.video_url, proj.filename);
+      }
+      if (state.settings.infinite_loop) {
+        qs("#loop-banner").hidden = false;
+        qs("#loop-banner-text").textContent = "Infinite Auto-Loop: Starting next unique video in 2s...";
+        clearTimeout(loopTimerId);
+        loopTimerId = setTimeout(async () => {
+          if (!state.settings.infinite_loop) return;
+          try { await startGenerationJob(); } catch (err) { notify(`Loop paused: ${err.message}`, true); }
+        }, 2000);
+      }
+      return proj;
+    } finally {
+      genBtn.disabled = false;
+    }
+  }
+
   const proj = await api("/api/generate", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -416,16 +501,16 @@ function renderLibrary() {
 
       const dlMp4 = document.createElement("a");
       dlMp4.className = "btn-secondary";
-      dlMp4.href = `${p.video_url}?download=1`;
-      dlMp4.download = "";
-      dlMp4.textContent = "Download MP4";
+      dlMp4.href = p.browser_mode ? p.video_url : `${p.video_url}?download=1`;
+      dlMp4.download = p.filename || "";
+      dlMp4.textContent = p.ext === "webm" ? "Download WebM" : "Download MP4";
       actions.appendChild(dlMp4);
     }
     if (p.srt_url) {
       const dlSrt = document.createElement("a");
       dlSrt.className = "btn-secondary";
       dlSrt.href = p.srt_url;
-      dlSrt.download = "";
+      dlSrt.download = p.filename ? p.filename.replace(/\.(mp4|webm)$/i, ".srt") : "";
       dlSrt.textContent = "SRT";
       actions.appendChild(dlSrt);
     }
@@ -473,17 +558,20 @@ function openPreview(p) {
     .map((s) => `<li><a href="${s.url}" target="_blank" rel="noopener">${s.title || s.url}</a></li>`)
     .join("");
 
-  const ytSection = state.capabilities?.public_mode
+  const ytSection = p.browser_mode
+    ? `<p>Saved locally in your browser library (IndexedDB). Download to upload to YouTube Studio.</p>`
+    : state.capabilities?.public_mode
     ? `<p>YouTube uploads are disabled on this public studio.</p>`
     : p.youtube_url
     ? `<p><strong>YouTube Link:</strong> <a href="${p.youtube_url}" target="_blank" rel="noopener">${p.youtube_url}</a> (${p.youtube_visibility})</p>`
     : `<button type="button" id="manual-yt-upload-btn" class="btn-primary">Upload to YouTube (${(p.youtube_visibility || "private").toUpperCase()})</button>`;
 
+  const mimeType = p.ext === "webm" ? "video/webm" : "video/mp4";
   body.innerHTML = `
     <div>
       <video class="preview-video" controls poster="${p.thumbnail_url || ""}">
-        <source src="${p.video_url}" type="video/mp4">
-        ${p.srt_url ? `<track src="/api/projects/${p.id}/vtt" kind="captions" srclang="en" label="English" default>` : ""}
+        <source src="${p.video_url}" type="${mimeType}">
+        ${!p.browser_mode && p.srt_url ? `<track src="/api/projects/${p.id}/vtt" kind="captions" srclang="en" label="English" default>` : ""}
       </video>
     </div>
     <div class="preview-meta">
@@ -527,7 +615,11 @@ function confirmDelete(projectId) {
     dlg.removeEventListener("close", handler);
     if (choice === "delete") {
       try {
-        await api(`/api/projects/${projectId}`, { method: "DELETE" });
+        if (state.browserMode) {
+          await idbDeleteProject(projectId);
+        } else {
+          await api(`/api/projects/${projectId}`, { method: "DELETE" });
+        }
         notify("Project deleted.");
         await loadLibrary();
       } catch (err) {
@@ -539,6 +631,12 @@ function confirmDelete(projectId) {
 }
 
 async function loadLibrary() {
+  if (state.browserMode) {
+    const raw = await idbListProjects();
+    state.projects = raw.map(hydrateBrowserProject);
+    renderLibrary();
+    return;
+  }
   state.projects = await api("/api/projects");
   renderLibrary();
   const running = state.projects.find((p) => p.status === "running" || p.status === "queued");
@@ -586,11 +684,7 @@ function bindEvents() {
       const val = key === "resolution" ? raw : Number(raw);
       state.settings[key] = val;
       syncControlsUI();
-      await api("/api/settings", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ [key]: val }),
-      });
+      await saveSettingPatch({ [key]: val });
     });
   }
 
@@ -607,52 +701,32 @@ function bindEvents() {
   });
   durSlider.addEventListener("change", async (e) => {
     const val = Number(e.target.value);
-    await api("/api/settings", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ duration_target: val }),
-    });
+    await saveSettingPatch({ duration_target: val });
   });
 
   qs("#auto-download-toggle").addEventListener("change", async (e) => {
     state.settings.auto_download = e.target.checked;
-    await api("/api/settings", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ auto_download: e.target.checked }),
-    });
+    await saveSettingPatch({ auto_download: e.target.checked });
   });
 
   qs("#infinite-loop-toggle").addEventListener("change", async (e) => {
     state.settings.infinite_loop = e.target.checked;
     if (!e.target.checked) clearTimeout(loopTimerId);
     syncControlsUI();
-    await api("/api/settings", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ infinite_loop: e.target.checked }),
-    });
+    await saveSettingPatch({ infinite_loop: e.target.checked });
   });
 
   qs("#stop-loop-btn").addEventListener("click", async () => {
     state.settings.infinite_loop = false;
     clearTimeout(loopTimerId);
     syncControlsUI();
-    await api("/api/settings", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ infinite_loop: false }),
-    });
+    await saveSettingPatch({ infinite_loop: false });
     notify("Infinite Auto-Loop stopped.");
   });
 
   qs("#auto-upload-toggle").addEventListener("change", async (e) => {
     state.settings.auto_upload = e.target.checked;
-    await api("/api/settings", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ auto_upload: e.target.checked }),
-    });
+    await saveSettingPatch({ auto_upload: e.target.checked });
   });
 
   qs("#generate-btn").addEventListener("click", async () => {
@@ -742,19 +816,39 @@ function bindEvents() {
 }
 
 bindEvents();
-loadAll().catch((err) => {
-  const message = err.message || "Render backend is not configured.";
-  qs("#gemini-pill").textContent = "Render Backend Not Connected";
-  qs("#gemini-pill").className = "status-pill status-warn";
-  qs("#hero-heading").textContent = "Render Backend Not Connected";
-  qs("#hero-description").textContent = "The interface is online, but video generation is unavailable until the persistent Render service is connected.";
-  qs("#deployment-notice").textContent = message;
+loadAll().catch(async () => {
+  // Automatically enter Live Browser Real-Time Studio Mode on Vercel / static hosting!
+  state.browserMode = true;
+  try {
+    const saved = JSON.parse(localStorage.getItem("cw_settings") || "null");
+    if (saved) Object.assign(state.settings, saved);
+  } catch {}
+  syncControlsUI();
+
+  qs("#gemini-pill").textContent = "Live Browser Studio Ready (Zero Key)";
+  qs("#gemini-pill").className = "status-pill status-ok";
+  qs("#youtube-pill").textContent = "Local Browser Library";
+  qs("#youtube-pill").className = "status-pill status-muted";
+  qs("#hero-heading").textContent = "Select Quality. Press Generate.";
+  qs("#hero-description").textContent =
+    "Runs live right in your browser: real Esri Google-Maps-style maps, 3D Countryballs with mouths & fights, Wikipedia stories, music, SFX, captions, SRT & video download!";
+  qs("#deployment-notice").textContent =
+    "Live Browser Mode active — video renders directly on your device with Web Audio music & SFX, live OS speech narration preview, and persistent IndexedDB storage (no API key or server required).";
   qs("#deployment-notice").hidden = false;
-  qs("#generate-btn").disabled = true;
-  qs("#generate-btn").querySelector(".btn-generate-label").textContent = "BACKEND NOT CONNECTED";
-  qs("#generate-btn").querySelector(".btn-generate-sub").textContent = "Configure the Render service and Vercel proxy to enable rendering.";
-  document.querySelectorAll(
-    '.controls-grid button, #dur-slider, #auto-download-toggle, #infinite-loop-toggle, #auto-upload-toggle, #refresh-library-btn'
-  ).forEach((control) => { control.disabled = true; });
-  notify(`Failed to connect to the render backend: ${message}`, true);
+  qs("#auto-upload-toggle").disabled = true;
+
+  const genBtn = qs("#generate-btn");
+  genBtn.disabled = false;
+  genBtn.querySelector(".btn-generate-label").textContent = "GENERATE VIDEO";
+  genBtn.querySelector(".btn-generate-sub").textContent = "Renders live in browser with maps, Countryballs, music & captions";
+
+  qs("#capabilities-pre").textContent = JSON.stringify({
+    mode: "browser_realtime_studio_v1",
+    maps: "Esri World Topo / Imagery / Physical + Natural Earth 50m & 15 Historical Basemaps GeoJSON",
+    flags: "278 authentic ISO SVG flags + historical empires",
+    audio: "Web Audio API procedural music & Foley SFX (recorded into video) + live SpeechSynthesis",
+    storage: "IndexedDB persistent browser library",
+  }, null, 2);
+
+  await loadLibrary();
 });

@@ -20,6 +20,7 @@ from sqlalchemy import desc
 
 from backend.config import (
     ALLOWED_FPS,
+    ASSETS_DIR,
     FRONTEND_DIR,
     MAX_DURATION_SEC,
     MIN_DURATION_SEC,
@@ -62,6 +63,7 @@ init_db()
 
 app = FastAPI(title="Country World AI Shorts Studio", version="1.0.0")
 app.mount("/static", StaticFiles(directory=str(FRONTEND_DIR)), name="static")
+app.mount("/assets", StaticFiles(directory=str(ASSETS_DIR)), name="assets")
 
 _OAUTH_STATES: Dict[str, bool] = {}
 _PUBLIC_ADMISSION_LOCK = Lock()
