@@ -797,26 +797,39 @@ function drawActor(ctx, ball, x, y, r, expr, acc, tag, lookDir, isBlink, mouthOp
 
 // --- Real Spoken Voice-Over + Clean Music & Foley SFX (Zero Buzz, Zero Drone!) ---
 async function fetchBeatVoiceover(text, decodeCtx) {
-  const ac = new AbortController();
-  const timer = setTimeout(() => ac.abort(), 7500);
-  try {
-    const url = `/api/tts?text=${encodeURIComponent(text)}&lang=en`;
-    const r = await fetch(url, { signal: ac.signal });
-    if (!r.ok) return null;
-    const ab = await r.arrayBuffer();
-    if (!ab || ab.byteLength < 256) return null;
-    return await decodeCtx.decodeAudioData(ab);
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timer);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const ac = new AbortController();
+    const timer = setTimeout(() => ac.abort(), 10000);
+    try {
+      const url = `/api/tts?text=${encodeURIComponent(text)}&lang=en`;
+      const r = await fetch(url, { signal: ac.signal });
+      if (!r.ok) continue;
+      const ab = await r.arrayBuffer();
+      if (!ab || ab.byteLength < 256) continue;
+      return await decodeCtx.decodeAudioData(ab.slice(0));
+    } catch {
+      // retry once
+    } finally {
+      clearTimeout(timer);
+    }
+    await sleep(250);
   }
+  return null;
 }
 
 async function prepareBeatTimings(beats, durationTarget) {
   const OfflineCtx = window.OfflineAudioContext || window.webkitOfflineAudioContext;
   const decodeCtx = new OfflineCtx(1, 48000, 48000);
-  const speechBufs = await Promise.all(beats.map((b) => fetchBeatVoiceover(b.text, decodeCtx)));
+  // Process up to 3 TTS requests at a time so long videos never hit rate-limits
+  const speechBufs = new Array(beats.length).fill(null);
+  let idx = 0;
+  async function worker() {
+    while (idx < beats.length) {
+      const myIdx = idx++;
+      speechBufs[myIdx] = await fetchBeatVoiceover(beats[myIdx].text, decodeCtx);
+    }
+  }
+  await Promise.all([worker(), worker(), worker()]);
   const hasSpeech = speechBufs.some(Boolean);
 
   if (!hasSpeech) {
@@ -872,17 +885,17 @@ async function synthesizeOfflineStereoAudio(mood, beats, timings, durationSec, s
   master.gain.value = 0.92;
   master.connect(comp);
 
-  // 1. Spoken Voice-Over Track (crystal-clear foreground!)
+  // 1. Spoken Voice-Over Track (crystal-clear dominant foreground!)
   const voiceBus = ctx.createGain();
-  voiceBus.gain.value = 1.05;
+  voiceBus.gain.value = 1.25;
   voiceBus.connect(master);
 
-  // 2. Clean, warm, high-passed musical arpeggio (NO 55Hz bass drone, NO sawtooth buzz!)
+  // 2. Clean, subtle high-passed musical arpeggio (ducked low under speech!)
   const musicFilter = ctx.createBiquadFilter();
   musicFilter.type = "highpass";
-  musicFilter.frequency.value = 180;
+  musicFilter.frequency.value = 200;
   const musicDuck = ctx.createGain();
-  musicDuck.gain.value = 0.22;
+  musicDuck.gain.value = 0.14;
   musicFilter.connect(musicDuck).connect(master);
 
   for (const tm of timings) {
@@ -893,11 +906,11 @@ async function synthesizeOfflineStereoAudio(mood, beats, timings, durationSec, s
       src.connect(voiceBus);
       src.start(tm.start);
 
-      // Duck music cleanly under speech
+      // Duck music very quietly under speech so narration is 100% clear
       const duckEnd = Math.min(durationSec, tm.start + tm.spokenDur);
-      musicDuck.gain.setValueAtTime(0.11, tm.start);
-      musicDuck.gain.setValueAtTime(0.11, Math.max(tm.start, duckEnd - 0.05));
-      musicDuck.gain.linearRampToValueAtTime(0.22, Math.min(durationSec, duckEnd + 0.15));
+      musicDuck.gain.setValueAtTime(0.06, tm.start);
+      musicDuck.gain.setValueAtTime(0.06, Math.max(tm.start, duckEnd - 0.05));
+      musicDuck.gain.linearRampToValueAtTime(0.14, Math.min(durationSec, duckEnd + 0.15));
     }
   }
 
