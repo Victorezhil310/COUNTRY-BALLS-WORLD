@@ -377,6 +377,68 @@ const MALE_VOICES = [
   "en-AU-WilliamNeural",
 ];
 
+const ATLAS_TINTS = [
+  "rgba(134, 239, 172, 0.34)",
+  "rgba(253, 224, 71, 0.34)",
+  "rgba(253, 186, 116, 0.34)",
+  "rgba(147, 197, 253, 0.34)",
+  "rgba(249, 168, 212, 0.34)",
+  "rgba(196, 181, 253, 0.34)",
+  "rgba(165, 243, 252, 0.34)",
+  "rgba(254, 202, 202, 0.34)",
+];
+
+const MAP_COUNTRYBALL_ANCHORS = [
+  ["gb", 53.6, -2.2, "tophat", "smug"],
+  ["fr", 46.6, 2.3, "beret", "curious"],
+  ["de", 51.2, 10.4, "none", "serious"],
+  ["es", 40.2, -3.7, "none", "happy"],
+  ["pt", 39.5, -8.2, "none", "smug"],
+  ["it", 42.8, 12.6, "none", "curious"],
+  ["ch", 46.8, 8.2, "sunglasses", "smug"],
+  ["at", 47.6, 14.3, "none", "curious"],
+  ["pl", 52.1, 19.4, "none", "shocked"],
+  ["ua", 49.0, 31.4, "none", "heroic"],
+  ["ru", 57.5, 42.0, "none", "angry"],
+  ["se", 62.0, 15.0, "none", "happy"],
+  ["no", 61.5, 9.0, "none", "smug"],
+  ["fi", 62.5, 26.0, "none", "serious"],
+  ["dk", 56.0, 10.0, "none", "happy"],
+  ["nl", 52.2, 5.3, "none", "smug"],
+  ["be", 50.6, 4.5, "none", "curious"],
+  ["gr", 39.2, 22.0, "none", "heroic"],
+  ["tr", 39.0, 35.2, "none", "angry"],
+  ["ro", 45.9, 25.0, "none", "curious"],
+  ["ir", 32.4, 53.7, "none", "serious"],
+  ["sa", 24.0, 45.0, "none", "smug"],
+  ["eg", 26.8, 30.8, "none", "curious"],
+  ["ma", 31.8, -7.0, "none", "happy"],
+  ["dz", 28.0, 2.5, "none", "serious"],
+  ["za", -29.0, 24.0, "none", "happy"],
+  ["ng", 9.0, 8.0, "none", "happy"],
+  ["ke", 0.5, 37.9, "none", "heroic"],
+  ["in", 22.5, 79.0, "none", "happy"],
+  ["pk", 30.3, 69.3, "none", "serious"],
+  ["bd", 23.7, 90.3, "none", "happy"],
+  ["cn", 35.0, 104.0, "none", "smug"],
+  ["mn", 46.8, 103.8, "none", "heroic"],
+  ["jp", 36.2, 138.2, "none", "happy"],
+  ["kr", 36.5, 127.8, "none", "heroic"],
+  ["th", 15.5, 101.0, "none", "happy"],
+  ["vn", 16.0, 107.8, "none", "heroic"],
+  ["id", -2.0, 114.0, "none", "happy"],
+  ["au", -25.0, 134.0, "none", "laughing"],
+  ["nz", -41.5, 172.5, "none", "laughing"],
+  ["us", 39.5, -98.5, "sunglasses", "smug"],
+  ["ca", 56.0, -106.0, "none", "happy"],
+  ["mx", 23.6, -102.5, "none", "happy"],
+  ["br", -12.0, -51.0, "none", "laughing"],
+  ["ar", -34.0, -64.0, "none", "smug"],
+  ["co", 4.5, -74.0, "none", "happy"],
+  ["pe", -10.0, -76.0, "none", "curious"],
+  ["cl", -33.0, -71.0, "none", "heroic"],
+];
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // --- Topic History Persistence ---
@@ -733,11 +795,43 @@ async function buildMapPlate(beat, isHistorical, eraYear, width, height) {
     }
   }
 
-  if (isHistorical) {
-    ctx.strokeStyle = "rgba(65,52,38,0.75)";
-    ctx.lineWidth = Math.max(1.5, pw / 700);
-    for (const f of geo.feats) traceGeom(f.geom);
-  }
+  // Soft geopolitical atlas tinting + crisp country borders for visible neighbors
+  geo.feats.forEach((f, fi) => {
+    const polys = f.geom?.type === "Polygon" ? [f.geom.coordinates] : f.geom?.type === "MultiPolygon" ? f.geom.coordinates : [];
+    const tint = ATLAS_TINTS[fi % ATLAS_TINTS.length];
+    for (const poly of polys) {
+      const ring = poly[0];
+      if (!ring || ring.length < 3) continue;
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      const pts = [];
+      for (let i = 0; i < ring.length; i++) {
+        const [wx, wy] = lonLatToWorld(ring[i][0], ring[i][1]);
+        let dx = wx - cxn;
+        if (dx > 0.5) dx -= 1;
+        else if (dx < -0.5) dx += 1;
+        const px = pw * 0.5 + dx * worldPx;
+        const py = ph * 0.5 + (wy - cyn) * worldPx;
+        if (px < minX) minX = px;
+        if (px > maxX) maxX = px;
+        if (py < minY) minY = py;
+        if (py > maxY) maxY = py;
+        pts.push([px, py]);
+      }
+      if (maxX < 0 || minX > pw || maxY < 0 || minY > ph) continue;
+      ctx.beginPath();
+      for (let i = 0; i < pts.length; i++) {
+        const [px, py] = pts[i];
+        if (i === 0 || Math.abs(px - pts[i - 1][0]) > pw * 0.6) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fillStyle = tint;
+      ctx.fill();
+      ctx.strokeStyle = isHistorical ? "rgba(65,52,38,0.72)" : "rgba(15,23,42,0.48)";
+      ctx.lineWidth = Math.max(1.4, pw / 680);
+      ctx.stroke();
+    }
+  });
 
   for (const f of geo.feats) {
     const idx = focusLower.findIndex((t) => t === f.name || t === f.iso2 || (t.length > 3 && f.name.includes(t)));
@@ -1457,6 +1551,26 @@ function drawFrameToCanvas(ctx, w, h, story, plates, ballMap, ballR, tSec, timin
     ctx.fillText(m.label, mx, my - pr * 2.2 - lh / 2);
   }
 
+  const isBlink = tSec % 3.2 > 2.95;
+
+  // Draw geo-anchored neighboring Countryballs directly on their map territories (upper map zone only — never disturbing the 2 main talking balls!)
+  const placedMapBalls = [];
+  const miniR = Math.max(16, Math.round(ballR * 0.25));
+  const mainIsos = new Set((beat.actors || []).map((a) => a.iso2));
+  for (const [mIso, mLat, mLon, mAcc, mExpr] of MAP_COUNTRYBALL_ANCHORS) {
+    if (mainIsos.has(mIso) && (beat.actors || []).length >= 2) continue;
+    const mBall = ballMap[mIso];
+    if (!mBall) continue;
+    const [mx, my] = toXY(mLat, mLon);
+    // Strictly keep inside upper/mid map area so it NEVER crowds or overlaps the 2 main foreground balls
+    if (mx < w * 0.08 || mx > w * 0.92 || my < h * 0.14 || my > h * 0.49) continue;
+    const tooClose = placedMapBalls.some(([px, py]) => Math.hypot(px - mx, py - my) < miniR * 2.8);
+    if (tooClose) continue;
+    placedMapBalls.push([mx, my]);
+    const look = mx < w * 0.5 ? 0.5 : -0.5;
+    drawActor(ctx, mBall, mx, my, miniR, mExpr, mAcc, "", look, isBlink, 0, tSec + placedMapBalls.length * 0.7);
+  }
+
   // Scene-specific environment & horizon atmosphere
   drawSceneEnvironment(ctx, w, h, inferBeatEnv(beat, story.is_historical), tSec);
 
@@ -1468,7 +1582,6 @@ function drawFrameToCanvas(ctx, w, h, story, plates, ballMap, ballR, tSec, timin
 
   const stageY = h * 0.70;
   const mouthOpen = isSpeaking ? (0.25 + 0.55 * Math.abs(Math.sin(tSec * 14))) : 0.0;
-  const isBlink = tSec % 3.2 > 2.95;
   const entryHop = localT < 0.28 ? Math.sin((localT / 0.28) * Math.PI) * (ballR * 0.22) : 0;
 
   (beat.actors || []).forEach((a, ai) => {
@@ -1476,7 +1589,7 @@ function drawFrameToCanvas(ctx, w, h, story, plates, ballMap, ballR, tSec, timin
     if (!ball) return;
     let ax = a.pos === "left" ? w * 0.28 : a.pos === "right" ? w * 0.72 : w * 0.5;
     if (isFight) {
-      const lunge = Math.max(0, Math.sin(bProg * Math.PI * 2)) * (w * 0.11);
+      const lunge = Math.max(0, Math.sin(bProg * Math.PI * 2)) * (w * 0.09);
       ax += a.pos === "left" ? lunge : -lunge;
     }
     const actorMouth = (ai === 0 || Math.floor(tSec * 1.2) % 2 === ai % 2) ? mouthOpen : mouthOpen * 0.25;
@@ -1487,31 +1600,6 @@ function drawFrameToCanvas(ctx, w, h, story, plates, ballMap, ballR, tSec, timin
   if (localT < 0.18 && bi > 0) {
     ctx.fillStyle = `rgba(255,255,255,${(1 - localT / 0.18) * 0.22})`;
     ctx.fillRect(0, 0, w, h);
-  }
-
-  if (isFight && Math.abs(Math.sin(bProg * Math.PI * 2)) > 0.4) {
-    const cx = w / 2;
-    const cy = stageY - ballR * 0.2;
-    ctx.fillStyle = "#f97316";
-    ctx.strokeStyle = "#fff";
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    for (let i = 0; i < 24; i++) {
-      const ang = (i * Math.PI) / 12;
-      const rr = ballR * (i % 2 === 0 ? 0.68 : 0.42);
-      const px = cx + Math.cos(ang) * rr;
-      const py = cy + Math.sin(ang) * rr;
-      if (i === 0) ctx.moveTo(px, py);
-      else ctx.lineTo(px, py);
-    }
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    ctx.font = `900 ${Math.round(ballR * 0.34)}px "Segoe UI", Arial, sans-serif`;
-    ctx.fillStyle = "#fff";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText("BOOM!", cx, cy);
   }
 
   const hudTxt = `${story.era_label}  •  ${story.topic_title}`.slice(0, 48);
@@ -1864,12 +1952,14 @@ export async function runBrowserProduction({ resolution, fps, durationTarget, ca
   const ballR = Math.round(w * 0.165);
   const ballPx = Math.round(ballR * 2.2);
   const ballMap = {};
-  for (const c of story.characters) ballMap[c.iso2] = await getBallSprite(c.iso2, ballPx);
+  const neededIsos = new Set(story.characters.map((c) => c.iso2));
   for (const b of story.beats) {
-    for (const a of b.actors || []) {
-      if (!ballMap[a.iso2]) ballMap[a.iso2] = await getBallSprite(a.iso2, ballPx);
-    }
+    for (const a of b.actors || []) neededIsos.add(a.iso2);
   }
+  for (const [mIso] of MAP_COUNTRYBALL_ANCHORS) neededIsos.add(mIso);
+  await Promise.all([...neededIsos].map(async (iso) => {
+    ballMap[iso] = await getBallSprite(iso, ballPx);
+  }));
 
   let result = await encodeWithWebCodecs({
     w, h, fps: recFps, totalDuration: actualDuration, story, plates, ballMap, ballR, timings, canvasEl, ctx, onProgress,

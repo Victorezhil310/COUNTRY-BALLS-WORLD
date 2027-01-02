@@ -1,5 +1,5 @@
 // Country World AI Shorts Studio Frontend (Vanilla ESM — Hybrid Backend + Live Browser Studio)
-import { idbDeleteProject, idbListProjects, runBrowserProduction } from "./studio_engine.js?v=1.5.0";
+import { idbDeleteProject, idbListProjects, runBrowserProduction } from "./studio_engine.js?v=1.6.0";
 
 const state = {
   browserMode: false,

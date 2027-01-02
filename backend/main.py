@@ -196,11 +196,16 @@ async def synthesize_tts_clip(
                 "excited": ("+9%", "+5Hz"),
                 "dramatic": ("-3%", "-6Hz"),
             }.get(tone, ("+4%", "+0Hz"))
-            comm = edge_tts.Communicate(text.strip(), v, rate=prosody[0], pitch=prosody[1])
-            buf = bytearray()
-            async for chunk in comm.stream():
-                if chunk.get("type") == "audio":
-                    buf.extend(chunk["data"])
+
+            async def _run_edge():
+                comm = edge_tts.Communicate(text.strip(), v, rate=prosody[0], pitch=prosody[1])
+                buf = bytearray()
+                async for chunk in comm.stream():
+                    if chunk.get("type") == "audio":
+                        buf.extend(chunk["data"])
+                return buf
+
+            buf = await asyncio.wait_for(_run_edge(), timeout=5.0)
             if len(buf) > 200:
                 return Response(content=bytes(buf), media_type="audio/mpeg", headers={"X-TTS-Engine": "edge_male"})
         except Exception:
