@@ -669,8 +669,14 @@ dialog::backdrop {
   max-block-size: 88dvb;
 }
 
-.dialog-wide {
+#preview-dialog {
   inline-size: min(920px, 94vw);
+  max-inline-size: min(920px, 94vw);
+}
+
+.dialog-wide {
+  inline-size: 100%;
+  max-inline-size: 100%;
 }
 
 .dialog-compact {
@@ -818,14 +824,22 @@ dialog::backdrop {
 .preview-body {
   padding: 1.25rem;
   overflow-y: auto;
+  overflow-x: hidden;
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 1.25rem;
+  align-items: start;
+}
+
+.preview-body > * {
+  min-width: 0;
 }
 
 .preview-video {
+  display: block;
   width: 100%;
   max-height: 68dvb;
+  object-fit: contain;
   border-radius: 14px;
   background: #000;
 }
@@ -834,6 +848,19 @@ dialog::backdrop {
   display: flex;
   flex-direction: column;
   gap: 0.75rem;
+  min-width: 0;
+}
+
+.preview-meta .diag-pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-inline-size: 100%;
+}
+
+@media (max-width: 720px) {
+  .preview-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .empty-state {

@@ -1,5 +1,8 @@
-// Browser-Native Real-Time Countryballs & History Shorts Production Studio Engine
-// Runs 100% live on Vercel static hosting (PC & Mobile) with zero backend or API key required.
+// Browser-Native Deterministic Countryballs & History Shorts Studio Engine (v1.1)
+// Uses WebCodecs (VideoEncoder + AudioEncoder) + mp4-muxer (fastStart) for guaranteed
+// exact-FPS, seekable, universally playable H.264/AAC MP4s — even in throttled/mobile tabs!
+import { ArrayBufferTarget, Muxer } from "./vendor/mp4-muxer.js";
+import { ArrayBufferTarget as WebmArrayBufferTarget, Muxer as WebmMuxer } from "./vendor/webm-muxer.js";
 
 const HISTORICAL_SNAPSHOT_YEARS = [-500, 100, 500, 1000, 1279, 1492, 1650, 1715, 1815, 1880, 1914, 1938, 1945, 1960, 1994];
 
@@ -203,6 +206,8 @@ const WIKI_SEEDS = [
   ["Korean_Demilitarized_Zone", "kr", "South Korea", "kp", "North Korea", 1960, true, 37.95, 126.67],
 ];
 
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
 // --- Topic History Persistence ---
 function getUsedTopics() {
   try { return JSON.parse(localStorage.getItem("cw_topic_history") || "[]"); } catch { return []; }
@@ -210,7 +215,7 @@ function getUsedTopics() {
 function recordUsedTopic(title) {
   const list = getUsedTopics();
   list.unshift(title.toLowerCase().trim());
-  localStorage.setItem("cw_topic_history", JSON.stringify(list.slice(0, 200)));
+  try { localStorage.setItem("cw_topic_history", JSON.stringify(list.slice(0, 200))); } catch {}
 }
 
 // --- IndexedDB Video Project Storage ---
@@ -261,15 +266,16 @@ export async function idbDeleteProject(id) {
   });
 }
 
-// --- Live Wikipedia Fetcher (CORS enabled via origin=*) ---
+// --- Live Wikipedia Fetcher (CORS enabled + 5s AbortController timeout) ---
 async function fetchWikiSentences(slug) {
+  const ac = new AbortController();
+  const timer = setTimeout(() => ac.abort(), 5000);
   try {
     const url = `https://en.wikipedia.org/w/api.php?origin=*&action=query&prop=extracts|coordinates&explaintext=1&exsectionformat=plain&titles=${encodeURIComponent(slug)}&format=json`;
-    const r = await fetch(url);
+    const r = await fetch(url, { signal: ac.signal });
     if (!r.ok) return { title: slug.replace(/_/g, " "), sents: [], coords: null, pageUrl: `https://en.wikipedia.org/wiki/${encodeURIComponent(slug)}` };
     const data = await r.json();
-    const pages = data?.query?.pages || {};
-    const page = Object.values(pages)[0] || {};
+    const page = Object.values(data?.query?.pages || {})[0] || {};
     const extract = String(page.extract || "").replace(/\[\d+\]/g, "").replace(/\([^)]*\)/g, "").replace(/==+[^=]+==+/g, " ");
     const sents = extract.split(/(?<=[.!?])\s+/).map((s) => s.trim()).filter((s) => s.length >= 40 && s.length <= 165);
     const c = page.coordinates?.[0];
@@ -281,6 +287,8 @@ async function fetchWikiSentences(slug) {
     };
   } catch {
     return { title: slug.replace(/_/g, " "), sents: [], coords: null, pageUrl: `https://en.wikipedia.org/wiki/${encodeURIComponent(slug)}` };
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -324,7 +332,6 @@ async function selectStory(durationTarget) {
     return { ...pick, beats: beats.slice(0, Math.max(pick.beats.length, wantScenes)), sourceUrl };
   }
 
-  // Infinite Wikipedia pool fallback when all curated stories used
   const seedPool = WIKI_SEEDS.filter((s) => !used.has(s[0].replace(/_/g, " ").toLowerCase()));
   const seed = (seedPool.length ? seedPool : WIKI_SEEDS)[Math.floor(Math.random() * (seedPool.length || WIKI_SEEDS.length))];
   const [slug, iso1, c1, iso2, c2, era, isHist, lat0, lon0] = seed;
@@ -376,7 +383,7 @@ async function selectStory(durationTarget) {
   };
 }
 
-// --- GeoJSON & Tile Helpers ---
+// --- GeoJSON & Tile Helpers with strict timeouts ---
 const geoCache = new Map();
 async function loadGeoFeatures(eraYear, isHistorical) {
   let path = "/assets/geo/ne_50m_admin_0_countries.geojson";
@@ -391,8 +398,10 @@ async function loadGeoFeatures(eraYear, isHistorical) {
     label = snap < 0 ? `Historical Borders • ${Math.abs(snap)} BCE` : `Historical Borders • c. ${snap}`;
   }
   if (!geoCache.has(path)) {
+    const ac = new AbortController();
+    const timer = setTimeout(() => ac.abort(), 7000);
     try {
-      const r = await fetch(path);
+      const r = await fetch(path, { signal: ac.signal });
       if (!r.ok) throw new Error("geo missing");
       const json = await r.json();
       const feats = (json.features || []).map((f) => ({
@@ -403,6 +412,8 @@ async function loadGeoFeatures(eraYear, isHistorical) {
       geoCache.set(path, { feats, label });
     } catch {
       geoCache.set(path, { feats: [], label });
+    } finally {
+      clearTimeout(timer);
     }
   }
   return geoCache.get(path);
@@ -417,13 +428,21 @@ function lonLatToWorld(lon, lat) {
 }
 
 const tileImgCache = new Map();
-function loadImageCors(url) {
+function loadImageCors(url, timeoutMs = 4500) {
   if (tileImgCache.has(url)) return tileImgCache.get(url);
   const p = new Promise((resolve) => {
+    let done = false;
+    const finish = (val) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      resolve(val);
+    };
+    const timer = setTimeout(() => finish(null), timeoutMs);
     const img = new Image();
     img.crossOrigin = "anonymous";
-    img.onload = () => resolve(img);
-    img.onerror = () => resolve(null);
+    img.onload = () => finish(img);
+    img.onerror = () => finish(null);
     img.src = url;
   });
   tileImgCache.set(url, p);
@@ -431,8 +450,8 @@ function loadImageCors(url) {
 }
 
 async function buildMapPlate(beat, isHistorical, eraYear, width, height) {
-  const pw = Math.round(width * 1.35);
-  const ph = Math.round(height * 1.35);
+  const pw = Math.round(width * 1.32);
+  const ph = Math.round(height * 1.32);
   const plate = document.createElement("canvas");
   plate.width = pw;
   plate.height = ph;
@@ -454,7 +473,6 @@ async function buildMapPlate(beat, isHistorical, eraYear, width, height) {
   const ty0 = Math.max(0, Math.floor((cyTile - halfH) / 256));
   const ty1 = Math.min((1 << z) - 1, Math.floor((cyTile + halfH) / 256));
 
-  // Ocean fallback gradient
   const grad = ctx.createLinearGradient(0, 0, 0, ph);
   grad.addColorStop(0, "#7ec3f5");
   grad.addColorStop(1, "#4a90d9");
@@ -473,7 +491,7 @@ async function buildMapPlate(beat, isHistorical, eraYear, width, height) {
     for (let tx = tx0; tx <= tx1; tx++) {
       const wx = ((tx % n) + n) % n;
       const url = `https://server.arcgisonline.com/ArcGIS/rest/services/${service}/MapServer/tile/${z}/${ty}/${wx}`;
-      jobs.push(loadImageCors(url).then((img) => ({ img, tx, ty })));
+      jobs.push(loadImageCors(url, 4500).then((img) => ({ img, tx, ty })));
     }
   }
   const tiles = await Promise.all(jobs);
@@ -484,7 +502,6 @@ async function buildMapPlate(beat, isHistorical, eraYear, width, height) {
     ctx.drawImage(img, dx, dy, 256 * scale + 1, 256 * scale + 1);
   }
 
-  // Draw GeoJSON historical borders + vibrant focus highlights
   const geo = await loadGeoFeatures(eraYear, isHistorical);
   const focusLower = (beat.focus || []).map((f) => f.toLowerCase());
   const colors = [["rgba(255,140,38,0.34)", "#ff6b00"], ["rgba(42,118,235,0.34)", "#1557d0"], ["rgba(235,64,95,0.34)", "#c91c3e"]];
@@ -553,17 +570,17 @@ async function buildMapPlate(beat, isHistorical, eraYear, width, height) {
   return { canvas: plate, pw, ph, worldPx, cxn, cyn, eraLabel: geo.label };
 }
 
-// --- 3D Countryball Sprite Builder ---
+// --- 3D Countryball Sprite Builder (true object-fit:cover circle crop!) ---
 const ballCache = new Map();
 async function getBallSprite(iso2, ballPx) {
-  const key = `${iso2}_${ballPx}`;
+  const key = `v2_${iso2}_${ballPx}`;
   if (ballCache.has(key)) return ballCache.get(key);
   let flagImg = null;
   if (HISTORICAL_FLAG_SVGS[iso2]) {
     const uri = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(HISTORICAL_FLAG_SVGS[iso2]);
-    flagImg = await loadImageCors(uri);
+    flagImg = await loadImageCors(uri, 4000);
   } else {
-    flagImg = await loadImageCors(`/assets/flags/${(iso2 || "un").toLowerCase()}.svg`);
+    flagImg = await loadImageCors(`/assets/flags/${(iso2 || "un").toLowerCase()}.svg`, 4000);
   }
   const c = document.createElement("canvas");
   c.width = ballPx;
@@ -578,10 +595,20 @@ async function getBallSprite(iso2, ballPx) {
   ctx.beginPath();
   ctx.arc(cx, cy, r, 0, Math.PI * 2);
   ctx.clip();
-  if (flagImg) ctx.drawImage(flagImg, cx - r, cy - r, r * 2, r * 2);
-  else { ctx.fillStyle = "#1e293b"; ctx.fillRect(0, 0, ballPx, ballPx); }
+  if (flagImg) {
+    // Cover-crop keeps circular emblems (Japan, India, South Korea, Brazil) perfectly round!
+    const iw = flagImg.naturalWidth || 640;
+    const ih = flagImg.naturalHeight || 480;
+    const d = r * 2;
+    const scale = Math.max(d / iw, d / ih);
+    const dw = iw * scale;
+    const dh = ih * scale;
+    ctx.drawImage(flagImg, cx - dw / 2, cy - dh / 2, dw, dh);
+  } else {
+    ctx.fillStyle = "#1e293b";
+    ctx.fillRect(0, 0, ballPx, ballPx);
+  }
 
-  // 3D hemisphere specular + rim shadow
   const shine = ctx.createRadialGradient(cx - r * 0.34, cy - r * 0.36, r * 0.05, cx, cy, r * 1.1);
   shine.addColorStop(0, "rgba(255,255,255,0.42)");
   shine.addColorStop(0.32, "rgba(255,255,255,0.06)");
@@ -601,17 +628,25 @@ async function getBallSprite(iso2, ballPx) {
   return c;
 }
 
+function roundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
 function drawActor(ctx, ball, x, y, r, expr, acc, tag, lookDir, isBlink, mouthOpen, t) {
   ctx.save();
   ctx.translate(x, y);
 
-  // Ground shadow
   ctx.fillStyle = "rgba(10,14,24,0.36)";
   ctx.beginPath();
   ctx.ellipse(0, r * 0.96, r * 0.82, r * 0.18, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Squash & stretch bounce
   const bob = Math.abs(Math.sin(t * 5.2)) * r * 0.12;
   const sy = 1 + mouthOpen * 0.04;
   const sx = 1 / Math.sqrt(sy);
@@ -621,7 +656,6 @@ function drawActor(ctx, ball, x, y, r, expr, acc, tag, lookDir, isBlink, mouthOp
   const d = r * 2.12;
   ctx.drawImage(ball, -d / 2, -d / 2, d, d);
 
-  // Eyes
   const eyeY = -r * 0.14;
   const eyeSep = r * 0.30;
   const exR = r * 0.17;
@@ -701,7 +735,6 @@ function drawActor(ctx, ball, x, y, r, expr, acc, tag, lookDir, isBlink, mouthOp
     ctx.stroke();
   }
 
-  // Accessories
   if (acc === "tophat") {
     ctx.fillStyle = "#161820";
     ctx.fillRect(-r * 0.58, -r * 0.94, r * 1.16, r * 0.14);
@@ -740,7 +773,6 @@ function drawActor(ctx, ball, x, y, r, expr, acc, tag, lookDir, isBlink, mouthOp
     ctx.stroke();
   }
 
-  // Speech bubble
   if (tag) {
     const fsz = Math.max(16, Math.round(r * 0.24));
     ctx.font = `800 ${fsz}px "Segoe UI", Arial, sans-serif`;
@@ -763,24 +795,14 @@ function drawActor(ctx, ball, x, y, r, expr, acc, tag, lookDir, isBlink, mouthOp
   ctx.restore();
 }
 
-function roundRect(ctx, x, y, w, h, r) {
-  ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.arcTo(x + w, y, x + w, y + h, r);
-  ctx.arcTo(x + w, y + h, x, y + h, r);
-  ctx.arcTo(x, y + h, x, y, r);
-  ctx.arcTo(x, y, x + w, y, r);
-  ctx.closePath();
-}
+// --- Offline Stereo Audio Synthesis (Zero-Hang, Zero-NaN, Faster Than Real-Time!) ---
+async function synthesizeOfflineStereoAudio(mood, beats, beatDur, durationSec, sampleRate = 48000) {
+  const numFrames = Math.max(sampleRate, Math.ceil(durationSec * sampleRate));
+  const OfflineCtx = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+  const ctx = new OfflineCtx(2, numFrames, sampleRate);
 
-// --- Web Audio API Music & SFX Synthesizer ---
-function createAudioStudio(mood, durationSec) {
-  const AudioCtx = window.AudioContext || window.webkitAudioContext;
-  const ctx = new AudioCtx();
-  const dest = ctx.createMediaStreamDestination();
   const master = ctx.createGain();
-  master.gain.value = 0.22;
-  master.connect(dest);
+  master.gain.value = 0.68;
   master.connect(ctx.destination);
 
   const chordSets = {
@@ -790,61 +812,74 @@ function createAudioStudio(mood, durationSec) {
     cinematic: [[130.8, 196, 246.9], [110, 164.8, 220], [146.8, 220, 261.6], [196, 246.9, 293.7]],
   };
   const chords = chordSets[mood] || chordSets.cinematic;
-  const now = ctx.currentTime;
   const barLen = 2.4;
-  for (let b = 0; b * barLen < durationSec + 1; b++) {
-    const t0 = now + b * barLen;
+
+  for (let b = 0; b * barLen < durationSec; b++) {
+    const t0 = b * barLen;
     const ch = chords[b % chords.length];
+    // Bass pulse
+    const bass = ctx.createOscillator();
+    const bg = ctx.createGain();
+    bass.type = "sine";
+    bass.frequency.value = ch[0] * 0.5;
+    bg.gain.setValueAtTime(0.001, t0);
+    bg.gain.linearRampToValueAtTime(0.22, t0 + 0.12);
+    bg.gain.linearRampToValueAtTime(0.001, Math.min(durationSec, t0 + barLen - 0.04));
+    bass.connect(bg).connect(master);
+    bass.start(t0);
+    bass.stop(Math.min(durationSec, t0 + barLen));
+
     for (const freq of ch) {
       const osc = ctx.createOscillator();
       const g = ctx.createGain();
       osc.type = "triangle";
       osc.frequency.value = freq;
       g.gain.setValueAtTime(0.001, t0);
-      g.gain.linearRampToValueAtTime(0.10, t0 + 0.35);
-      g.gain.linearRampToValueAtTime(0.001, t0 + barLen - 0.05);
-      osc.connect(g);
-      g.connect(master);
+      g.gain.linearRampToValueAtTime(0.09, t0 + 0.3);
+      g.gain.linearRampToValueAtTime(0.001, Math.min(durationSec, t0 + barLen - 0.04));
+      osc.connect(g).connect(master);
       osc.start(t0);
-      osc.stop(t0 + barLen);
+      osc.stop(Math.min(durationSec, t0 + barLen));
     }
   }
 
-  function playSfx(cue) {
-    const t = ctx.currentTime;
+  // Scene SFX cues
+  beats.forEach((beat, bi) => {
+    const t = Math.min(durationSec - 0.1, bi * beatDur);
+    if (t < 0) return;
     const osc = ctx.createOscillator();
     const g = ctx.createGain();
+    const cue = beat.sfx || "whoosh";
     if (cue === "cannon") {
       osc.type = "sawtooth";
       osc.frequency.setValueAtTime(110, t);
-      osc.frequency.exponentialRampToValueAtTime(28, t + 0.4);
+      osc.frequency.exponentialRampToValueAtTime(30, t + 0.38);
       g.gain.setValueAtTime(0.45, t);
-      g.gain.exponentialRampToValueAtTime(0.001, t + 0.42);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.40);
     } else if (cue === "sparkle") {
       osc.type = "sine";
       osc.frequency.setValueAtTime(880, t);
       osc.frequency.setValueAtTime(1320, t + 0.08);
-      g.gain.setValueAtTime(0.22, t);
+      g.gain.setValueAtTime(0.24, t);
       g.gain.exponentialRampToValueAtTime(0.001, t + 0.32);
     } else if (cue === "ping") {
       osc.type = "sine";
       osc.frequency.setValueAtTime(1046, t);
-      g.gain.setValueAtTime(0.25, t);
+      g.gain.setValueAtTime(0.26, t);
       g.gain.exponentialRampToValueAtTime(0.001, t + 0.25);
     } else {
       osc.type = "triangle";
-      osc.frequency.setValueAtTime(320, t);
+      osc.frequency.setValueAtTime(300, t);
       osc.frequency.exponentialRampToValueAtTime(640, t + 0.12);
-      g.gain.setValueAtTime(0.22, t);
-      g.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
+      g.gain.setValueAtTime(0.24, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.15);
     }
-    osc.connect(g);
-    g.connect(master);
+    osc.connect(g).connect(master);
     osc.start(t);
-    osc.stop(t + 0.45);
-  }
+    osc.stop(Math.min(durationSec, t + 0.44));
+  });
 
-  return { ctx, stream: dest.stream, playSfx, close: () => { try { ctx.close(); } catch {} } };
+  return await ctx.startRendering();
 }
 
 function buildSrtFromBeats(beats, beatDuration) {
@@ -871,10 +906,501 @@ function buildSrtFromBeats(beats, beatDuration) {
   return out;
 }
 
+function drawFrameToCanvas(ctx, w, h, story, plates, ballMap, ballR, tSec, beatDur, durationTarget) {
+  const bi = Math.min(story.beats.length - 1, Math.floor(tSec / beatDur));
+  const bProg = Math.min(1, (tSec - bi * beatDur) / beatDur);
+  const beat = story.beats[bi];
+  const plate = plates[bi];
+
+  const ease = 0.5 - 0.5 * Math.cos(Math.PI * bProg);
+  const zr = Math.max(0.92, Math.min(1.32, (beat.zt || beat.zoom) / Math.max(1, beat.zoom || 3)));
+  const curScale = 1 + (zr - 1) * ease;
+  const cw = plate.pw / curScale;
+  const ch = plate.ph / curScale;
+  ctx.drawImage(plate.canvas, (plate.pw - cw) / 2, (plate.ph - ch) / 2, cw, ch, 0, 0, w, h);
+
+  const toXY = (lat, lon) => {
+    const [wx, wy] = lonLatToWorld(lon, lat);
+    let dx = wx - plate.cxn;
+    if (dx > 0.5) dx -= 1;
+    else if (dx < -0.5) dx += 1;
+    const px = plate.pw * 0.5 + dx * plate.worldPx;
+    const py = plate.ph * 0.5 + (wy - plate.cyn) * plate.worldPx;
+    return [((px - (plate.pw - cw) / 2) / cw) * w, ((py - (plate.ph - ch) / 2) / ch) * h];
+  };
+
+  if (beat.route) {
+    const [sx, sy] = toXY(beat.route.fl, beat.route.fo);
+    const [ex, ey] = toXY(beat.route.tl, beat.route.to);
+    const mx = (sx + ex) / 2;
+    const my = (sy + ey) / 2 - Math.max(30, Math.abs(ex - sx) * 0.2);
+    const maxT = Math.min(1, bProg * 1.3);
+    ctx.beginPath();
+    for (let i = 0; i <= 28; i++) {
+      const tt = (i / 28) * maxT;
+      const bx = (1 - tt) ** 2 * sx + 2 * (1 - tt) * tt * mx + tt ** 2 * ex;
+      const by = (1 - tt) ** 2 * sy + 2 * (1 - tt) * tt * my + tt ** 2 * ey;
+      if (i === 0) ctx.moveTo(bx, by);
+      else ctx.lineTo(bx, by);
+    }
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = Math.max(6, w / 120);
+    ctx.stroke();
+    ctx.strokeStyle = beat.route.style === "battle" ? "#ea4335" : "#1a73e8";
+    ctx.lineWidth = Math.max(3, w / 200);
+    ctx.stroke();
+  }
+
+  for (const m of beat.markers || []) {
+    const [mx, my] = toXY(m.lat, m.lon);
+    const col = m.kind === "battle" ? "#ea4335" : "#1a73e8";
+    const pr = Math.max(12, w / 52);
+    ctx.fillStyle = col;
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(mx, my - pr, pr, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#ffffff";
+    ctx.beginPath();
+    ctx.arc(mx, my - pr, pr * 0.36, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.font = `700 ${Math.max(16, Math.round(w / 44))}px "Segoe UI", Arial, sans-serif`;
+    const lw = ctx.measureText(m.label).width + 22;
+    const lh = Math.max(28, w / 26);
+    ctx.fillStyle = "rgba(255,255,255,0.94)";
+    roundRect(ctx, mx - lw / 2, my - pr * 2.2 - lh, lw, lh, 8);
+    ctx.fill();
+    ctx.fillStyle = "#202124";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(m.label, mx, my - pr * 2.2 - lh / 2);
+  }
+
+  const gBot = ctx.createLinearGradient(0, h * 0.56, 0, h);
+  gBot.addColorStop(0, "rgba(10,14,26,0)");
+  gBot.addColorStop(1, "rgba(10,14,26,0.48)");
+  ctx.fillStyle = gBot;
+  ctx.fillRect(0, h * 0.56, w, h * 0.44);
+
+  const isFight = beat.stype === "battle_clash" && (beat.actors || []).length >= 2;
+  const stageY = h * 0.70;
+  const mouthOpen = 0.25 + 0.55 * Math.abs(Math.sin(tSec * 14));
+  const isBlink = tSec % 3.2 > 2.95;
+
+  (beat.actors || []).forEach((a, ai) => {
+    const ball = ballMap[a.iso2];
+    if (!ball) return;
+    let ax = a.pos === "left" ? w * 0.28 : a.pos === "right" ? w * 0.72 : w * 0.5;
+    if (isFight) {
+      const lunge = Math.max(0, Math.sin(bProg * Math.PI * 2)) * (w * 0.11);
+      ax += a.pos === "left" ? lunge : -lunge;
+    }
+    drawActor(ctx, ball, ax, stageY, ballR * (beat.stype === "animated_map" ? 0.78 : 1), a.expr, a.acc, bProg > 0.16 ? a.tag : "", a.pos === "left" ? 0.6 : -0.6, isBlink, mouthOpen, tSec + ai);
+  });
+
+  if (isFight && Math.abs(Math.sin(bProg * Math.PI * 2)) > 0.4) {
+    const cx = w / 2;
+    const cy = stageY - ballR * 0.2;
+    ctx.fillStyle = "#f97316";
+    ctx.strokeStyle = "#fff";
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    for (let i = 0; i < 24; i++) {
+      const ang = (i * Math.PI) / 12;
+      const rr = ballR * (i % 2 === 0 ? 0.68 : 0.42);
+      const px = cx + Math.cos(ang) * rr;
+      const py = cy + Math.sin(ang) * rr;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.font = `900 ${Math.round(ballR * 0.34)}px "Segoe UI", Arial, sans-serif`;
+    ctx.fillStyle = "#fff";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("BOOM!", cx, cy);
+  }
+
+  const hudTxt = `${story.era_label}  •  ${story.topic_title}`.slice(0, 48);
+  ctx.font = `800 ${Math.max(18, Math.round(w / 36))}px "Segoe UI", Arial, sans-serif`;
+  const hw = Math.min(w * 0.92, ctx.measureText(hudTxt).width + 44);
+  ctx.fillStyle = "rgba(10,15,28,0.85)";
+  ctx.strokeStyle = "rgba(56,189,248,0.8)";
+  ctx.lineWidth = 2;
+  roundRect(ctx, (w - hw) / 2, h * 0.025, hw, Math.max(44, h * 0.036), 14);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = "#f1f5f9";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(hudTxt, w / 2, h * 0.025 + Math.max(44, h * 0.036) / 2);
+
+  const bTxt = plate.eraLabel;
+  ctx.font = `700 ${Math.max(14, Math.round(w / 50))}px "Segoe UI", Arial, sans-serif`;
+  const bw = ctx.measureText(bTxt).width + 26;
+  ctx.fillStyle = "rgba(255,255,255,0.92)";
+  ctx.strokeStyle = "#1a73e8";
+  ctx.lineWidth = 2;
+  roundRect(ctx, w * 0.05, h * 0.085, bw, Math.max(32, h * 0.026), 10);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = "#202124";
+  ctx.textAlign = "left";
+  ctx.fillText(bTxt, w * 0.05 + 13, h * 0.085 + Math.max(32, h * 0.026) / 2);
+
+  if (durationTarget - tSec <= 2.8) {
+    const lTxt = "LIKE & SUBSCRIBE FOR MORE!";
+    ctx.font = `900 ${Math.max(18, Math.round(w / 32))}px "Segoe UI", Arial, sans-serif`;
+    const lw = ctx.measureText(lTxt).width + 48;
+    ctx.fillStyle = "#dc2626";
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = 3;
+    roundRect(ctx, (w - lw) / 2, h * 0.145, lw, Math.max(46, h * 0.04), 24);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#ffffff";
+    ctx.textAlign = "center";
+    ctx.fillText(lTxt, w / 2, h * 0.145 + Math.max(46, h * 0.04) / 2);
+  }
+
+  const words = beat.text.split(/\s+/);
+  const wi = Math.min(words.length - 1, Math.floor(bProg * words.length));
+  const winStart = Math.max(0, Math.floor(wi / 4) * 4);
+  const phrase = words.slice(winStart, winStart + 4);
+  const cfsz = Math.max(34, Math.round(w * 0.056));
+  ctx.font = `900 ${cfsz}px "Segoe UI", Arial, sans-serif`;
+  const spaceW = ctx.measureText(" ").width;
+  const totalW = phrase.reduce((acc, wd) => acc + ctx.measureText(wd).width, 0) + spaceW * Math.max(0, phrase.length - 1);
+  let tx = (w - totalW) / 2;
+  const ty = h * 0.89;
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  ctx.lineWidth = Math.max(5, cfsz * 0.14);
+  ctx.strokeStyle = "#090d16";
+  const kwSet = new Set((beat.kw || []).map((k) => k.toLowerCase()));
+  phrase.forEach((wd, idx) => {
+    const isActive = winStart + idx === wi;
+    const clean = wd.toLowerCase().replace(/[^a-z0-9]/g, "");
+    ctx.fillStyle = isActive ? "#ffc838" : kwSet.has(clean) ? "#5ef0ff" : "#ffffff";
+    ctx.strokeText(wd, tx, ty);
+    ctx.fillText(wd, tx, ty);
+    tx += ctx.measureText(wd).width + spaceW;
+  });
+}
+
+async function pickH264Config(w, h, fps) {
+  if (typeof VideoEncoder === "undefined") return null;
+  const bitrate = w >= 2160 ? 12_000_000 : w >= 1440 ? 8_000_000 : w >= 1080 ? 5_500_000 : 3_200_000;
+  const candidates = ["avc1.42001f", "avc1.42E01E", "avc1.4d0028", "avc1.640028", "avc1.640033", "avc1.640034", "avc1.64003c"];
+  for (const codec of candidates) {
+    try {
+      const cfg = { codec, width: w, height: h, bitrate, framerate: fps, hardwareAcceleration: "prefer-hardware" };
+      const res = await VideoEncoder.isConfigSupported(cfg);
+      if (res.supported) return cfg;
+      const swCfg = { codec, width: w, height: h, bitrate, framerate: fps, hardwareAcceleration: "no-preference" };
+      const swRes = await VideoEncoder.isConfigSupported(swCfg);
+      if (swRes.supported) return swCfg;
+    } catch {}
+  }
+  return null;
+}
+
+async function encodeWithWebCodecs({ w, h, fps, durationTarget, story, plates, ballMap, ballR, beatDur, canvasEl, ctx, onProgress }) {
+  const videoConfig = await pickH264Config(w, h, fps);
+  if (!videoConfig) return null;
+
+  // Encode real offline stereo music + SFX track first so we only declare an audio track if encoding succeeds
+  const encodedAudio = [];
+  if (typeof AudioEncoder !== "undefined" && typeof AudioData !== "undefined") {
+    try {
+      const audioConfig = { codec: "mp4a.40.2", numberOfChannels: 2, sampleRate: 48000, bitrate: 128_000 };
+      const res = await AudioEncoder.isConfigSupported(audioConfig);
+      if (res.supported) {
+        onProgress(20, "Synthesizing stereo music & Foley SFX audio track...");
+        const audioBuf = await synthesizeOfflineStereoAudio(story.music_mood, story.beats, beatDur, durationTarget, 48000);
+        let audioErr = null;
+        const audioEncoder = new AudioEncoder({
+          output: (chunk, meta) => encodedAudio.push({ chunk, meta }),
+          error: (e) => { audioErr = e; },
+        });
+        audioEncoder.configure(audioConfig);
+
+        const ch0 = audioBuf.getChannelData(0);
+        const ch1 = audioBuf.getChannelData(1);
+        const totalSamples = ch0.length;
+        const block = 1024;
+        for (let offset = 0; offset < totalSamples; offset += block) {
+          if (audioErr) break;
+          const count = Math.min(block, totalSamples - offset);
+          const planar = new Float32Array(count * 2);
+          planar.set(ch0.subarray(offset, offset + count), 0);
+          planar.set(ch1.subarray(offset, offset + count), count);
+          const ad = new AudioData({
+            format: "f32-planar",
+            sampleRate: 48000,
+            numberOfFrames: count,
+            numberOfChannels: 2,
+            timestamp: Math.round((offset / 48000) * 1_000_000),
+            data: planar,
+          });
+          audioEncoder.encode(ad);
+          ad.close();
+          while (audioEncoder.encodeQueueSize > 32) await sleep(2);
+        }
+        await audioEncoder.flush();
+        audioEncoder.close();
+        if (audioErr) encodedAudio.length = 0;
+      }
+    } catch (e) {
+      console.warn("AudioEncoder unavailable, continuing video-only:", e);
+      encodedAudio.length = 0;
+    }
+  }
+
+  const hasAudio = encodedAudio.length > 0;
+  const target = new ArrayBufferTarget();
+  const muxer = new Muxer({
+    target,
+    video: { codec: "avc", width: w, height: h },
+    audio: hasAudio ? { codec: "aac", numberOfChannels: 2, sampleRate: 48000 } : undefined,
+    fastStart: "in-memory",
+    firstTimestampBehavior: "offset",
+  });
+
+  if (hasAudio) {
+    for (const item of encodedAudio) {
+      muxer.addAudioChunk(item.chunk, item.meta);
+    }
+  }
+
+  let encodeError = null;
+  const videoEncoder = new VideoEncoder({
+    output: (chunk, meta) => muxer.addVideoChunk(chunk, meta),
+    error: (e) => { encodeError = e; },
+  });
+  videoEncoder.configure(videoConfig);
+
+  // Deterministic frame-by-frame render (NEVER drops to 1 FPS!)
+  const totalFrames = Math.max(1, Math.round(durationTarget * fps));
+  const frameDurUs = Math.round(1_000_000 / fps);
+  let thumbDataUrl = null;
+
+  for (let i = 0; i < totalFrames; i++) {
+    if (encodeError) throw encodeError;
+    const tSec = i / fps;
+    drawFrameToCanvas(ctx, w, h, story, plates, ballMap, ballR, tSec, beatDur, durationTarget);
+
+    if (!thumbDataUrl && i === Math.floor(totalFrames * 0.12)) {
+      thumbDataUrl = canvasEl.toDataURL("image/png");
+    }
+
+    const vf = new VideoFrame(canvasEl, {
+      timestamp: i * frameDurUs,
+      duration: frameDurUs,
+    });
+    videoEncoder.encode(vf, { keyFrame: i % (fps * 2) === 0 });
+    vf.close();
+
+    while (videoEncoder.encodeQueueSize > 8) await sleep(4);
+    if (i % 4 === 0) {
+      const pct = Math.min(97, 24 + Math.round(((i + 1) / totalFrames) * 73));
+      onProgress(pct, `Rendering frame ${i + 1}/${totalFrames} (${w}x${h} @ ${fps} FPS — exact playable MP4)`);
+      await sleep(0);
+    }
+  }
+
+  onProgress(98, "Finalizing seekable H.264/AAC MP4 container...");
+  await videoEncoder.flush();
+  videoEncoder.close();
+  muxer.finalize();
+
+  return {
+    blob: new Blob([target.buffer], { type: "video/mp4" }),
+    ext: "mp4",
+    encoder: hasAudio ? "webcodecs_h264_aac" : "webcodecs_h264",
+    hasAudio,
+    thumbDataUrl: thumbDataUrl || canvasEl.toDataURL("image/png"),
+  };
+}
+
+async function pickWebmVideoConfig(w, h, fps) {
+  if (typeof VideoEncoder === "undefined") return null;
+  const bitrate = w >= 2160 ? 12_000_000 : w >= 1440 ? 8_000_000 : w >= 1080 ? 5_500_000 : 3_200_000;
+  const candidates = [
+    { codec: "vp09.00.31.08", muxCodec: "V_VP9" },
+    { codec: "vp09.00.41.08", muxCodec: "V_VP9" },
+    { codec: "vp8", muxCodec: "V_VP8" },
+  ];
+  for (const { codec, muxCodec } of candidates) {
+    try {
+      const cfg = { codec, width: w, height: h, bitrate, framerate: fps, hardwareAcceleration: "no-preference" };
+      const res = await VideoEncoder.isConfigSupported(cfg);
+      if (res.supported) return { cfg, muxCodec };
+    } catch {}
+  }
+  return null;
+}
+
+async function encodeAudioWithWebCodecs(codec, story, beatDur, durationTarget, onProgress) {
+  const encodedAudio = [];
+  if (typeof AudioEncoder === "undefined" || typeof AudioData === "undefined") return encodedAudio;
+  try {
+    const audioConfig = { codec, numberOfChannels: 2, sampleRate: 48000, bitrate: 128_000 };
+    const res = await AudioEncoder.isConfigSupported(audioConfig);
+    if (!res.supported) return encodedAudio;
+    onProgress(20, "Synthesizing stereo music & Foley SFX audio track...");
+    const audioBuf = await synthesizeOfflineStereoAudio(story.music_mood, story.beats, beatDur, durationTarget, 48000);
+    let audioErr = null;
+    const audioEncoder = new AudioEncoder({
+      output: (chunk, meta) => encodedAudio.push({ chunk, meta }),
+      error: (e) => { audioErr = e; },
+    });
+    audioEncoder.configure(audioConfig);
+
+    const ch0 = audioBuf.getChannelData(0);
+    const ch1 = audioBuf.getChannelData(1);
+    const totalSamples = ch0.length;
+    const block = 1024;
+    for (let offset = 0; offset < totalSamples; offset += block) {
+      if (audioErr) break;
+      const count = Math.min(block, totalSamples - offset);
+      const planar = new Float32Array(count * 2);
+      planar.set(ch0.subarray(offset, offset + count), 0);
+      planar.set(ch1.subarray(offset, offset + count), count);
+      const ad = new AudioData({
+        format: "f32-planar",
+        sampleRate: 48000,
+        numberOfFrames: count,
+        numberOfChannels: 2,
+        timestamp: Math.round((offset / 48000) * 1_000_000),
+        data: planar,
+      });
+      audioEncoder.encode(ad);
+      ad.close();
+      while (audioEncoder.encodeQueueSize > 32) await sleep(2);
+    }
+    await audioEncoder.flush();
+    audioEncoder.close();
+    if (audioErr) encodedAudio.length = 0;
+  } catch (e) {
+    console.warn(`AudioEncoder (${codec}) unavailable, continuing video-only:`, e);
+    encodedAudio.length = 0;
+  }
+  return encodedAudio;
+}
+
+async function encodeWithWebCodecsWebm({ w, h, fps, durationTarget, story, plates, ballMap, ballR, beatDur, canvasEl, ctx, onProgress }) {
+  const picked = await pickWebmVideoConfig(w, h, fps);
+  if (!picked) return null;
+
+  const encodedAudio = await encodeAudioWithWebCodecs("opus", story, beatDur, durationTarget, onProgress);
+  const hasAudio = encodedAudio.length > 0;
+
+  const target = new WebmArrayBufferTarget();
+  const muxer = new WebmMuxer({
+    target,
+    video: { codec: picked.muxCodec, width: w, height: h, frameRate: fps },
+    audio: hasAudio ? { codec: "A_OPUS", numberOfChannels: 2, sampleRate: 48000 } : undefined,
+    firstTimestampBehavior: "offset",
+  });
+
+  if (hasAudio) {
+    for (const item of encodedAudio) {
+      muxer.addAudioChunk(item.chunk, item.meta);
+    }
+  }
+
+  let encodeError = null;
+  const videoEncoder = new VideoEncoder({
+    output: (chunk, meta) => muxer.addVideoChunk(chunk, meta),
+    error: (e) => { encodeError = e; },
+  });
+  videoEncoder.configure(picked.cfg);
+
+  const totalFrames = Math.max(1, Math.round(durationTarget * fps));
+  const frameDurUs = Math.round(1_000_000 / fps);
+  let thumbDataUrl = null;
+
+  for (let i = 0; i < totalFrames; i++) {
+    if (encodeError) throw encodeError;
+    drawFrameToCanvas(ctx, w, h, story, plates, ballMap, ballR, i / fps, beatDur, durationTarget);
+    if (!thumbDataUrl && i === Math.floor(totalFrames * 0.12)) {
+      thumbDataUrl = canvasEl.toDataURL("image/png");
+    }
+    const vf = new VideoFrame(canvasEl, { timestamp: i * frameDurUs, duration: frameDurUs });
+    videoEncoder.encode(vf, { keyFrame: i % (fps * 2) === 0 });
+    vf.close();
+    while (videoEncoder.encodeQueueSize > 8) await sleep(4);
+    if (i % 4 === 0) {
+      const pct = Math.min(97, 24 + Math.round(((i + 1) / totalFrames) * 73));
+      onProgress(pct, `Rendering frame ${i + 1}/${totalFrames} (${w}x${h} @ ${fps} FPS — seekable WebM)`);
+      await sleep(0);
+    }
+  }
+
+  onProgress(98, "Finalizing seekable VP9/Opus WebM container...");
+  await videoEncoder.flush();
+  videoEncoder.close();
+  muxer.finalize();
+
+  return {
+    blob: new Blob([target.buffer], { type: "video/webm" }),
+    ext: "webm",
+    encoder: hasAudio ? `webcodecs_${picked.muxCodec.toLowerCase()}_opus` : `webcodecs_${picked.muxCodec.toLowerCase()}`,
+    hasAudio,
+    thumbDataUrl: thumbDataUrl || canvasEl.toDataURL("image/png"),
+  };
+}
+
+async function encodeWithMediaRecorderFallback({ w, h, fps, durationTarget, story, plates, ballMap, ballR, beatDur, canvasEl, ctx, onProgress }) {
+  const mimeCandidates = ["video/webm;codecs=vp8,opus", "video/webm;codecs=vp9,opus", "video/webm", "video/mp4"];
+  const chosenMime = mimeCandidates.find((m) => window.MediaRecorder?.isTypeSupported?.(m)) || "";
+  const ext = chosenMime.includes("mp4") ? "mp4" : "webm";
+
+  const stream = canvasEl.captureStream(0);
+  const track = stream.getVideoTracks()[0];
+  const recorder = new MediaRecorder(stream, chosenMime ? { mimeType: chosenMime, videoBitsPerSecond: 3_500_000 } : undefined);
+  const chunks = [];
+  recorder.ondataavailable = (e) => { if (e.data && e.data.size > 0) chunks.push(e.data); };
+  const stopDone = new Promise((res) => {
+    const t = setTimeout(res, 4000);
+    recorder.onstop = () => { clearTimeout(t); res(); };
+  });
+  recorder.start(200);
+
+  const totalFrames = Math.max(1, Math.round(durationTarget * fps));
+  const startWall = performance.now();
+  const stepMs = 1000 / fps;
+  let thumbDataUrl = null;
+  for (let i = 0; i < totalFrames; i++) {
+    drawFrameToCanvas(ctx, w, h, story, plates, ballMap, ballR, i / fps, beatDur, durationTarget);
+    if (track?.requestFrame) track.requestFrame();
+    if (!thumbDataUrl && i === Math.floor(totalFrames * 0.12)) thumbDataUrl = canvasEl.toDataURL("image/png");
+    if (i % 5 === 0) {
+      onProgress(Math.min(97, 24 + Math.round(((i + 1) / totalFrames) * 73)), `Recording frame ${i + 1}/${totalFrames} (${w}x${h} @ ${fps} FPS)`);
+    }
+    const waitMs = Math.max(0, startWall + (i + 1) * stepMs - performance.now());
+    if (waitMs > 1) await sleep(waitMs);
+  }
+  recorder.stop();
+  await stopDone;
+  return {
+    blob: new Blob(chunks, { type: chosenMime || "video/webm" }),
+    ext,
+    encoder: "mediarecorder_fallback",
+    hasAudio: false,
+    thumbDataUrl: thumbDataUrl || canvasEl.toDataURL("image/png"),
+  };
+}
+
 export async function runBrowserProduction({ resolution, fps, durationTarget, canvasEl, onProgress }) {
   const [rawW, rawH] = RESOLUTION_MAP[resolution] || [1080, 1920];
-  // Scale recording resolution safely on mobile/low-memory devices while preserving 9:16
   const isMobile = /Android|iPhone|iPad/i.test(navigator.userAgent);
+  // Keep mobile recording crisp & crash-free
   const w = isMobile && rawW > 1080 ? 720 : rawW;
   const h = isMobile && rawH > 1920 ? 1280 : rawH;
   const recFps = Math.min(60, Math.max(24, Number(fps) || 30));
@@ -883,294 +1409,48 @@ export async function runBrowserProduction({ resolution, fps, durationTarget, ca
   canvasEl.height = h;
   const ctx = canvasEl.getContext("2d");
 
-  onProgress(5, "Selecting unique Countryballs story & verifying facts via Wikipedia...");
+  onProgress(5, "Selecting unique Countryballs story & verifying facts...");
   const story = await selectStory(durationTarget);
   const beatDur = durationTarget / story.beats.length;
 
-  onProgress(15, `Pre-loading Google-Maps-style tiles & 3D flag spheres for "${story.topic_title}"...`);
+  onProgress(12, `Loading Esri Google-Maps tiles & 3D flag spheres for "${story.topic_title}"...`);
   const plates = await Promise.all(story.beats.map((b) => buildMapPlate(b, story.is_historical, story.era_year, w, h)));
   const ballR = Math.round(w * 0.165);
   const ballPx = Math.round(ballR * 2.2);
   const ballMap = {};
-  for (const c of story.characters) {
-    ballMap[c.iso2] = await getBallSprite(c.iso2, ballPx);
-  }
+  for (const c of story.characters) ballMap[c.iso2] = await getBallSprite(c.iso2, ballPx);
   for (const b of story.beats) {
     for (const a of b.actors || []) {
       if (!ballMap[a.iso2]) ballMap[a.iso2] = await getBallSprite(a.iso2, ballPx);
     }
   }
 
-  // Audio + MediaRecorder setup
-  const audio = createAudioStudio(story.music_mood, durationTarget);
-  const videoStream = canvasEl.captureStream(recFps);
-  const combined = new MediaStream([
-    ...videoStream.getVideoTracks(),
-    ...audio.stream.getAudioTracks(),
-  ]);
-
-  const mimeCandidates = [
-    "video/mp4;codecs=avc1.42E01E,mp4a.40.2",
-    "video/mp4",
-    "video/webm;codecs=vp9,opus",
-    "video/webm;codecs=vp8,opus",
-    "video/webm",
-  ];
-  const chosenMime = mimeCandidates.find((m) => window.MediaRecorder?.isTypeSupported?.(m)) || "";
-  const ext = chosenMime.includes("mp4") ? "mp4" : "webm";
-  const recorder = new MediaRecorder(combined, chosenMime ? { mimeType: chosenMime, videoBitsPerSecond: w >= 1440 ? 8_000_000 : 4_000_000 } : undefined);
-  const chunks = [];
-  recorder.ondataavailable = (e) => { if (e.data && e.data.size > 0) chunks.push(e.data); };
-
-  const donePromise = new Promise((resolve) => { recorder.onstop = resolve; });
-  recorder.start(250);
-
-  let lastBeatIdx = -1;
-  let thumbDataUrl = null;
-  const startMs = performance.now();
-  const totalMs = durationTarget * 1000;
-
-  await new Promise((resolve) => {
-    function step() {
-      const elapsed = performance.now() - startMs;
-      const tSec = Math.min(durationTarget, elapsed / 1000);
-      const bi = Math.min(story.beats.length - 1, Math.floor(tSec / beatDur));
-      const bProg = Math.min(1, (tSec - bi * beatDur) / beatDur);
-      const beat = story.beats[bi];
-      const plate = plates[bi];
-
-      if (bi !== lastBeatIdx) {
-        lastBeatIdx = bi;
-        audio.playSfx(beat.sfx || "whoosh");
-        try {
-          window.speechSynthesis?.cancel();
-          const u = new SpeechSynthesisUtterance(beat.text);
-          u.rate = 1.08;
-          window.speechSynthesis?.speak(u);
-        } catch {}
-      }
-
-      // Draw zoomed map plate
-      const ease = 0.5 - 0.5 * Math.cos(Math.PI * bProg);
-      const zr = Math.max(0.92, Math.min(1.32, (beat.zt || beat.zoom) / Math.max(1, beat.zoom || 3)));
-      const curScale = 1 + (zr - 1) * ease;
-      const cw = plate.pw / curScale;
-      const ch = plate.ph / curScale;
-      ctx.drawImage(plate.canvas, (plate.pw - cw) / 2, (plate.ph - ch) / 2, cw, ch, 0, 0, w, h);
-
-      const toXY = (lat, lon) => {
-        const [wx, wy] = lonLatToWorld(lon, lat);
-        let dx = wx - plate.cxn;
-        if (dx > 0.5) dx -= 1;
-        else if (dx < -0.5) dx += 1;
-        const px = plate.pw * 0.5 + dx * plate.worldPx;
-        const py = plate.ph * 0.5 + (wy - plate.cyn) * plate.worldPx;
-        return [((px - (plate.pw - cw) / 2) / cw) * w, ((py - (plate.ph - ch) / 2) / ch) * h];
-      };
-
-      // Glowing route ribbon
-      if (beat.route) {
-        const [sx, sy] = toXY(beat.route.fl, beat.route.fo);
-        const [ex, ey] = toXY(beat.route.tl, beat.route.to);
-        const mx = (sx + ex) / 2;
-        const my = (sy + ey) / 2 - Math.max(30, Math.abs(ex - sx) * 0.2);
-        const maxT = Math.min(1, bProg * 1.3);
-        ctx.beginPath();
-        for (let i = 0; i <= 32; i++) {
-          const tt = (i / 32) * maxT;
-          const bx = (1 - tt) ** 2 * sx + 2 * (1 - tt) * tt * mx + tt ** 2 * ex;
-          const by = (1 - tt) ** 2 * sy + 2 * (1 - tt) * tt * my + tt ** 2 * ey;
-          if (i === 0) ctx.moveTo(bx, by);
-          else ctx.lineTo(bx, by);
-        }
-        ctx.strokeStyle = "#ffffff";
-        ctx.lineWidth = Math.max(6, w / 120);
-        ctx.stroke();
-        ctx.strokeStyle = beat.route.style === "battle" ? "#ea4335" : "#1a73e8";
-        ctx.lineWidth = Math.max(3, w / 200);
-        ctx.stroke();
-      }
-
-      // Google-Maps teardrop pins
-      for (const m of beat.markers || []) {
-        const [mx, my] = toXY(m.lat, m.lon);
-        const col = m.kind === "battle" ? "#ea4335" : "#1a73e8";
-        const pr = Math.max(12, w / 52);
-        ctx.fillStyle = col;
-        ctx.strokeStyle = "#ffffff";
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-        ctx.arc(mx, my - pr, pr, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-        ctx.fillStyle = "#ffffff";
-        ctx.beginPath();
-        ctx.arc(mx, my - pr, pr * 0.36, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.font = `700 ${Math.max(16, Math.round(w / 44))}px "Segoe UI", Arial, sans-serif`;
-        const lw = ctx.measureText(m.label).width + 22;
-        const lh = Math.max(28, w / 26);
-        ctx.fillStyle = "rgba(255,255,255,0.94)";
-        roundRect(ctx, mx - lw / 2, my - pr * 2.2 - lh, lw, lh, 8);
-        ctx.fill();
-        ctx.fillStyle = "#202124";
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.fillText(m.label, mx, my - pr * 2.2 - lh / 2);
-      }
-
-      // Subtle bottom gradient for pop
-      const gBot = ctx.createLinearGradient(0, h * 0.56, 0, h);
-      gBot.addColorStop(0, "rgba(10,14,26,0)");
-      gBot.addColorStop(1, "rgba(10,14,26,0.48)");
-      ctx.fillStyle = gBot;
-      ctx.fillRect(0, h * 0.56, w, h * 0.44);
-
-      // Actors + Fight clash
-      const isFight = beat.stype === "battle_clash" && (beat.actors || []).length >= 2;
-      const stageY = h * 0.70;
-      const mouthOpen = 0.25 + 0.55 * Math.abs(Math.sin(tSec * 14));
-      const isBlink = tSec % 3.2 > 2.95;
-
-      (beat.actors || []).forEach((a, ai) => {
-        const ball = ballMap[a.iso2];
-        if (!ball) return;
-        let ax = a.pos === "left" ? w * 0.28 : a.pos === "right" ? w * 0.72 : w * 0.5;
-        if (isFight) {
-          const lunge = Math.max(0, Math.sin(bProg * Math.PI * 2)) * (w * 0.11);
-          ax += a.pos === "left" ? lunge : -lunge;
-        }
-        drawActor(ctx, ball, ax, stageY, ballR * (beat.stype === "animated_map" ? 0.78 : 1), a.expr, a.acc, bProg > 0.16 ? a.tag : "", a.pos === "left" ? 0.6 : -0.6, isBlink, mouthOpen, tSec + ai);
-      });
-
-      if (isFight && Math.abs(Math.sin(bProg * Math.PI * 2)) > 0.4) {
-        const cx = w / 2;
-        const cy = stageY - ballR * 0.2;
-        ctx.fillStyle = "#f97316";
-        ctx.strokeStyle = "#fff";
-        ctx.lineWidth = 4;
-        ctx.beginPath();
-        for (let i = 0; i < 24; i++) {
-          const ang = (i * Math.PI) / 12;
-          const rr = ballR * (i % 2 === 0 ? 0.68 : 0.42);
-          const px = cx + Math.cos(ang) * rr;
-          const py = cy + Math.sin(ang) * rr;
-          if (i === 0) ctx.moveTo(px, py);
-          else ctx.lineTo(px, py);
-        }
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-        ctx.font = `900 ${Math.round(ballR * 0.34)}px "Segoe UI", Arial, sans-serif`;
-        ctx.fillStyle = "#fff";
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.fillText("BOOM!", cx, cy);
-      }
-
-      // Top Topic HUD + Border Clarification Badge
-      const hudTxt = `${story.era_label}  •  ${story.topic_title}`.slice(0, 48);
-      ctx.font = `800 ${Math.max(18, Math.round(w / 36))}px "Segoe UI", Arial, sans-serif`;
-      const hw = Math.min(w * 0.92, ctx.measureText(hudTxt).width + 44);
-      ctx.fillStyle = "rgba(10,15,28,0.85)";
-      ctx.strokeStyle = "rgba(56,189,248,0.8)";
-      ctx.lineWidth = 2;
-      roundRect(ctx, (w - hw) / 2, h * 0.025, hw, Math.max(44, h * 0.036), 14);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = "#f1f5f9";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText(hudTxt, w / 2, h * 0.025 + Math.max(44, h * 0.036) / 2);
-
-      // Border era pill
-      const bTxt = plate.eraLabel;
-      ctx.font = `700 ${Math.max(14, Math.round(w / 50))}px "Segoe UI", Arial, sans-serif`;
-      const bw = ctx.measureText(bTxt).width + 26;
-      ctx.fillStyle = "rgba(255,255,255,0.92)";
-      ctx.strokeStyle = "#1a73e8";
-      ctx.lineWidth = 2;
-      roundRect(ctx, w * 0.05, h * 0.085, bw, Math.max(32, h * 0.026), 10);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = "#202124";
-      ctx.textAlign = "left";
-      ctx.fillText(bTxt, w * 0.05 + 13, h * 0.085 + Math.max(32, h * 0.026) / 2);
-
-      // LIKE & SUBSCRIBE finale pill (last 2.8s)
-      if (durationTarget - tSec <= 2.8) {
-        const lTxt = "LIKE & SUBSCRIBE FOR MORE!";
-        ctx.font = `900 ${Math.max(18, Math.round(w / 32))}px "Segoe UI", Arial, sans-serif`;
-        const lw = ctx.measureText(lTxt).width + 48;
-        ctx.fillStyle = "#dc2626";
-        ctx.strokeStyle = "#ffffff";
-        ctx.lineWidth = 3;
-        roundRect(ctx, (w - lw) / 2, h * 0.145, lw, Math.max(46, h * 0.04), 24);
-        ctx.fill();
-        ctx.stroke();
-        ctx.fillStyle = "#ffffff";
-        ctx.textAlign = "center";
-        ctx.fillText(lTxt, w / 2, h * 0.145 + Math.max(46, h * 0.04) / 2);
-      }
-
-      // Burned-in animated keyword captions
-      const words = beat.text.split(/\s+/);
-      const wi = Math.min(words.length - 1, Math.floor(bProg * words.length));
-      const winStart = Math.max(0, Math.floor(wi / 4) * 4);
-      const phrase = words.slice(winStart, winStart + 4);
-      const cfsz = Math.max(34, Math.round(w * 0.056));
-      ctx.font = `900 ${cfsz}px "Segoe UI", Arial, sans-serif`;
-      const spaceW = ctx.measureText(" ").width;
-      const totalW = phrase.reduce((acc, wd) => acc + ctx.measureText(wd).width, 0) + spaceW * Math.max(0, phrase.length - 1);
-      let tx = (w - totalW) / 2;
-      const ty = h * 0.89;
-      ctx.textAlign = "left";
-      ctx.textBaseline = "middle";
-      ctx.lineWidth = Math.max(5, cfsz * 0.14);
-      ctx.strokeStyle = "#090d16";
-      const kwSet = new Set((beat.kw || []).map((k) => k.toLowerCase()));
-      phrase.forEach((wd, idx) => {
-        const isActive = winStart + idx === wi;
-        const clean = wd.toLowerCase().replace(/[^a-z0-9]/g, "");
-        ctx.fillStyle = isActive ? "#ffc838" : kwSet.has(clean) ? "#5ef0ff" : "#ffffff";
-        ctx.strokeText(wd, tx, ty);
-        ctx.fillText(wd, tx, ty);
-        tx += ctx.measureText(wd).width + spaceW;
-      });
-
-      if (!thumbDataUrl && bProg > 0.25 && bi === 0) {
-        thumbDataUrl = canvasEl.toDataURL("image/png");
-      }
-
-      const pct = Math.min(98, 18 + Math.round((tSec / durationTarget) * 80));
-      onProgress(pct, `Recording live ${w}x${h} @ ${recFps} FPS — ${story.topic_title} (${Math.round(tSec)}s / ${durationTarget}s)`);
-
-      if (elapsed >= totalMs) {
-        resolve();
-        return;
-      }
-      requestAnimationFrame(step);
-    }
-    requestAnimationFrame(step);
+  let result = await encodeWithWebCodecs({
+    w, h, fps: recFps, durationTarget, story, plates, ballMap, ballR, beatDur, canvasEl, ctx, onProgress,
   });
+  if (!result) {
+    result = await encodeWithWebCodecsWebm({
+      w, h, fps: recFps, durationTarget, story, plates, ballMap, ballR, beatDur, canvasEl, ctx, onProgress,
+    });
+  }
+  if (!result) {
+    onProgress(22, "Using compatibility recorder fallback...");
+    result = await encodeWithMediaRecorderFallback({
+      w, h, fps: recFps, durationTarget, story, plates, ballMap, ballR, beatDur, canvasEl, ctx, onProgress,
+    });
+  }
 
-  try { window.speechSynthesis?.cancel(); } catch {}
-  recorder.stop();
-  await donePromise;
-  audio.close();
-
-  const videoBlob = new Blob(chunks, { type: chosenMime || "video/webm" });
   const srtText = buildSrtFromBeats(story.beats, beatDur);
   const srtBlob = new Blob([srtText], { type: "text/plain;charset=utf-8" });
   const id = Math.random().toString(16).slice(2, 14);
-  const filename = `country_world_${id}_${w}x${h}_${recFps}fps.${ext}`;
+  const filename = `country_world_${id}_${w}x${h}_${recFps}fps.${result.ext}`;
 
   const project = {
     id,
     status: "completed",
     stage: "completed",
     progress: 100,
-    stage_message: "Production complete! Saved locally in browser — ready to play & download.",
+    stage_message: "Production complete! Real seekable video ready to play & download.",
     resolution,
     width: w,
     height: h,
@@ -1180,10 +1460,10 @@ export async function runBrowserProduction({ resolution, fps, durationTarget, ca
     topic_category: story.topic_category,
     era_label: story.era_label,
     filename,
-    ext,
-    video_blob: videoBlob,
+    ext: result.ext,
+    video_blob: result.blob,
     srt_blob: srtBlob,
-    thumbnail_data_url: thumbDataUrl || canvasEl.toDataURL("image/png"),
+    thumbnail_data_url: result.thumbDataUrl,
     metadata: {
       title: `${story.topic_title} #Shorts`.slice(0, 98),
       description: `${story.fact_check_summary}\n\nSource: ${story.sourceUrl}\n\n#Shorts #Countryballs #WorldHistory #Geography`,
@@ -1194,7 +1474,9 @@ export async function runBrowserProduction({ resolution, fps, durationTarget, ca
       height: h,
       fps: recFps,
       duration_sec: durationTarget,
-      file_size_mb: Number((videoBlob.size / (1024 * 1024)).toFixed(2)),
+      file_size_mb: Number((result.blob.size / (1024 * 1024)).toFixed(2)),
+      encoder: result.encoder || "webcodecs",
+      has_audio: Boolean(result.hasAudio),
     },
     browser_mode: true,
     created_at: new Date().toISOString(),

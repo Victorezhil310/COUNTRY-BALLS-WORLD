@@ -569,8 +569,7 @@ function openPreview(p) {
   const mimeType = p.ext === "webm" ? "video/webm" : "video/mp4";
   body.innerHTML = `
     <div>
-      <video class="preview-video" controls poster="${p.thumbnail_url || ""}">
-        <source src="${p.video_url}" type="${mimeType}">
+      <video class="preview-video" controls playsinline preload="auto" poster="${p.thumbnail_url || ""}" src="${p.video_url}">
         ${!p.browser_mode && p.srt_url ? `<track src="/api/projects/${p.id}/vtt" kind="captions" srclang="en" label="English" default>` : ""}
       </video>
     </div>
@@ -815,9 +814,7 @@ function bindEvents() {
   });
 }
 
-bindEvents();
-loadAll().catch(async () => {
-  // Automatically enter Live Browser Real-Time Studio Mode on Vercel / static hosting!
+async function enterBrowserMode() {
   state.browserMode = true;
   try {
     const saved = JSON.parse(localStorage.getItem("cw_settings") || "null");
@@ -831,24 +828,32 @@ loadAll().catch(async () => {
   qs("#youtube-pill").className = "status-pill status-muted";
   qs("#hero-heading").textContent = "Select Quality. Press Generate.";
   qs("#hero-description").textContent =
-    "Runs live right in your browser: real Esri Google-Maps-style maps, 3D Countryballs with mouths & fights, Wikipedia stories, music, SFX, captions, SRT & video download!";
+    "Renders real playable H.264/AAC MP4 videos right in your browser: Google-Maps-style Esri maps, 3D Countryballs with mouths & fights, captions, SRT, music & SFX!";
   qs("#deployment-notice").textContent =
-    "Live Browser Mode active — video renders directly on your device with Web Audio music & SFX, live OS speech narration preview, and persistent IndexedDB storage (no API key or server required).";
+    "Live Browser Mode (WebCodecs MP4 Engine) active — exports deterministic, exact-FPS seekable MP4 videos with music & SFX directly on your device (no API key or server required).";
   qs("#deployment-notice").hidden = false;
   qs("#auto-upload-toggle").disabled = true;
 
   const genBtn = qs("#generate-btn");
   genBtn.disabled = false;
   genBtn.querySelector(".btn-generate-label").textContent = "GENERATE VIDEO";
-  genBtn.querySelector(".btn-generate-sub").textContent = "Renders live in browser with maps, Countryballs, music & captions";
+  genBtn.querySelector(".btn-generate-sub").textContent = "Exports exact-FPS playable MP4 with maps, balls, music & captions";
 
   qs("#capabilities-pre").textContent = JSON.stringify({
-    mode: "browser_realtime_studio_v1",
+    mode: "browser_webcodecs_mp4_v1.1",
+    encoder: typeof VideoEncoder !== "undefined" ? "WebCodecs H.264/AAC MP4 (mp4-muxer) with VP9/Opus WebM fallback" : "MediaRecorder Fallback",
     maps: "Esri World Topo / Imagery / Physical + Natural Earth 50m & 15 Historical Basemaps GeoJSON",
-    flags: "278 authentic ISO SVG flags + historical empires",
-    audio: "Web Audio API procedural music & Foley SFX (recorded into video) + live SpeechSynthesis",
+    flags: "278 authentic ISO SVG flags (cover-cropped circles) + historical empires",
+    audio: "OfflineAudioContext stereo music & Foley SFX muxed directly into MP4",
     storage: "IndexedDB persistent browser library",
   }, null, 2);
 
   await loadLibrary();
-});
+}
+
+bindEvents();
+if (location.hostname.endsWith(".vercel.app")) {
+  enterBrowserMode();
+} else {
+  loadAll().catch(() => enterBrowserMode());
+}

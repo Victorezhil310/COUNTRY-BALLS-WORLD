@@ -5,8 +5,11 @@ from __future__ import annotations
 import asyncio
 import hmac
 import json
+import mimetypes
 import os
 import re
+
+mimetypes.add_type("application/javascript", ".mjs")
 import shutil
 from threading import Lock
 from pathlib import Path
