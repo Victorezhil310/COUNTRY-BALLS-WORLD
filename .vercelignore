@@ -1,4 +1,4 @@
-api/
+api/index.py
 backend/pipeline/
 backend/assets/tts/
 backend/__init__.py

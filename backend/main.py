@@ -15,8 +15,8 @@ from threading import Lock
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from fastapi import FastAPI, File, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, StreamingResponse
+from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from sqlalchemy import desc
@@ -164,6 +164,35 @@ def serve_index() -> FileResponse:
 @app.get("/api/health")
 def health() -> Dict[str, Any]:
     return {"ok": True, "service": "Country World AI Shorts Studio"}
+
+
+@app.get("/api/tts")
+async def synthesize_tts_clip(text: str = Query(..., min_length=1, max_length=600), lang: str = Query("en")):
+    """Synthesize a short spoken MP3 clip for the browser studio engine."""
+    import urllib.parse
+    import urllib.request
+
+    safe_lang = re.sub(r"[^a-zA-Z-]", "", lang)[:10] or "en"
+    words = text.strip().split()
+    chunks: List[str] = []
+    cur = ""
+    for w in words:
+        if len(cur) + len(w) + 1 <= 175:
+            cur = f"{cur} {w}".strip()
+        else:
+            if cur:
+                chunks.append(cur)
+            cur = w[:175]
+    if cur:
+        chunks.append(cur)
+
+    out = bytearray()
+    for ch in chunks:
+        url = f"https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl={urllib.parse.quote(safe_lang)}&q={urllib.parse.quote(ch)}"
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0", "Referer": "https://translate.google.com/"})
+        with urllib.request.urlopen(req, timeout=8) as r:
+            out.extend(r.read())
+    return Response(content=bytes(out), media_type="audio/mpeg")
 
 
 @app.get("/api/capabilities")

@@ -795,94 +795,180 @@ function drawActor(ctx, ball, x, y, r, expr, acc, tag, lookDir, isBlink, mouthOp
   ctx.restore();
 }
 
-// --- Offline Stereo Audio Synthesis (Zero-Hang, Zero-NaN, Faster Than Real-Time!) ---
-async function synthesizeOfflineStereoAudio(mood, beats, beatDur, durationSec, sampleRate = 48000) {
+// --- Real Spoken Voice-Over + Clean Music & Foley SFX (Zero Buzz, Zero Drone!) ---
+async function fetchBeatVoiceover(text, decodeCtx) {
+  const ac = new AbortController();
+  const timer = setTimeout(() => ac.abort(), 7500);
+  try {
+    const url = `/api/tts?text=${encodeURIComponent(text)}&lang=en`;
+    const r = await fetch(url, { signal: ac.signal });
+    if (!r.ok) return null;
+    const ab = await r.arrayBuffer();
+    if (!ab || ab.byteLength < 256) return null;
+    return await decodeCtx.decodeAudioData(ab);
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function prepareBeatTimings(beats, durationTarget) {
+  const OfflineCtx = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+  const decodeCtx = new OfflineCtx(1, 48000, 48000);
+  const speechBufs = await Promise.all(beats.map((b) => fetchBeatVoiceover(b.text, decodeCtx)));
+  const hasSpeech = speechBufs.some(Boolean);
+
+  if (!hasSpeech) {
+    const beatDur = durationTarget / beats.length;
+    const timings = beats.map((_, i) => ({
+      start: i * beatDur,
+      dur: beatDur,
+      speechBuf: null,
+      rate: 1.0,
+      spokenDur: beatDur * 0.85,
+    }));
+    return { timings, actualDuration: durationTarget, hasSpeech: false };
+  }
+
+  const gap = 0.25;
+  const rawDurs = beats.map((_, i) => {
+    const buf = speechBufs[i];
+    return buf ? Math.max(1.8, buf.duration + gap) : 3.2;
+  });
+  const totalRaw = rawDurs.reduce((a, b) => a + b, 0);
+  // Fit gently within target duration (up to 1.12x speed) or expand slightly so NO speech is cut off
+  const rate = totalRaw > durationTarget ? Math.min(1.12, totalRaw / durationTarget) : 1.0;
+
+  let cursor = 0;
+  const timings = beats.map((_, i) => {
+    const buf = speechBufs[i];
+    const scaled = rawDurs[i] / rate;
+    const extraPad = totalRaw < durationTarget ? (durationTarget - totalRaw) / beats.length : 0;
+    const dur = scaled + extraPad;
+    const spokenDur = buf ? buf.duration / rate : dur * 0.8;
+    const item = { start: cursor, dur, speechBuf: buf, rate, spokenDur };
+    cursor += dur;
+    return item;
+  });
+
+  return { timings, actualDuration: Math.max(durationTarget, cursor), hasSpeech: true };
+}
+
+async function synthesizeOfflineStereoAudio(mood, beats, timings, durationSec, sampleRate = 48000) {
   const numFrames = Math.max(sampleRate, Math.ceil(durationSec * sampleRate));
   const OfflineCtx = window.OfflineAudioContext || window.webkitOfflineAudioContext;
   const ctx = new OfflineCtx(2, numFrames, sampleRate);
 
+  const comp = ctx.createDynamicsCompressor();
+  comp.threshold.value = -10;
+  comp.knee.value = 12;
+  comp.ratio.value = 4;
+  comp.attack.value = 0.005;
+  comp.release.value = 0.15;
+  comp.connect(ctx.destination);
+
   const master = ctx.createGain();
-  master.gain.value = 0.68;
-  master.connect(ctx.destination);
+  master.gain.value = 0.92;
+  master.connect(comp);
 
-  const chordSets = {
-    dramatic: [[146.8, 220, 261.6], [130.8, 196, 246.9], [116.5, 174.6, 220], [110, 164.8, 220]],
-    comedy: [[261.6, 329.6, 392], [196, 246.9, 293.7], [220, 261.6, 329.6], [174.6, 220, 261.6]],
-    educational: [[220, 261.6, 329.6], [174.6, 220, 261.6], [261.6, 329.6, 392], [196, 246.9, 293.7]],
-    cinematic: [[130.8, 196, 246.9], [110, 164.8, 220], [146.8, 220, 261.6], [196, 246.9, 293.7]],
-  };
-  const chords = chordSets[mood] || chordSets.cinematic;
-  const barLen = 2.4;
+  // 1. Spoken Voice-Over Track (crystal-clear foreground!)
+  const voiceBus = ctx.createGain();
+  voiceBus.gain.value = 1.05;
+  voiceBus.connect(master);
 
-  for (let b = 0; b * barLen < durationSec; b++) {
-    const t0 = b * barLen;
-    const ch = chords[b % chords.length];
-    // Bass pulse
-    const bass = ctx.createOscillator();
-    const bg = ctx.createGain();
-    bass.type = "sine";
-    bass.frequency.value = ch[0] * 0.5;
-    bg.gain.setValueAtTime(0.001, t0);
-    bg.gain.linearRampToValueAtTime(0.22, t0 + 0.12);
-    bg.gain.linearRampToValueAtTime(0.001, Math.min(durationSec, t0 + barLen - 0.04));
-    bass.connect(bg).connect(master);
-    bass.start(t0);
-    bass.stop(Math.min(durationSec, t0 + barLen));
+  // 2. Clean, warm, high-passed musical arpeggio (NO 55Hz bass drone, NO sawtooth buzz!)
+  const musicFilter = ctx.createBiquadFilter();
+  musicFilter.type = "highpass";
+  musicFilter.frequency.value = 180;
+  const musicDuck = ctx.createGain();
+  musicDuck.gain.value = 0.22;
+  musicFilter.connect(musicDuck).connect(master);
 
-    for (const freq of ch) {
-      const osc = ctx.createOscillator();
-      const g = ctx.createGain();
-      osc.type = "triangle";
-      osc.frequency.value = freq;
-      g.gain.setValueAtTime(0.001, t0);
-      g.gain.linearRampToValueAtTime(0.09, t0 + 0.3);
-      g.gain.linearRampToValueAtTime(0.001, Math.min(durationSec, t0 + barLen - 0.04));
-      osc.connect(g).connect(master);
-      osc.start(t0);
-      osc.stop(Math.min(durationSec, t0 + barLen));
+  for (const tm of timings) {
+    if (tm.speechBuf) {
+      const src = ctx.createBufferSource();
+      src.buffer = tm.speechBuf;
+      src.playbackRate.value = tm.rate;
+      src.connect(voiceBus);
+      src.start(tm.start);
+
+      // Duck music cleanly under speech
+      const duckEnd = Math.min(durationSec, tm.start + tm.spokenDur);
+      musicDuck.gain.setValueAtTime(0.11, tm.start);
+      musicDuck.gain.setValueAtTime(0.11, Math.max(tm.start, duckEnd - 0.05));
+      musicDuck.gain.linearRampToValueAtTime(0.22, Math.min(durationSec, duckEnd + 0.15));
     }
   }
 
-  // Scene SFX cues
+  const chordSets = {
+    dramatic: [[293.66, 349.23, 440.0, 523.25], [261.63, 329.63, 392.0, 493.88], [220.0, 261.63, 329.63, 440.0]],
+    comedy: [[261.63, 329.63, 392.0, 523.25], [293.66, 349.23, 440.0, 587.33], [196.0, 246.94, 293.66, 392.0]],
+    educational: [[220.0, 261.63, 329.63, 440.0], [196.0, 246.94, 293.66, 392.0], [261.63, 329.63, 392.0, 523.25]],
+    cinematic: [[261.63, 329.63, 392.0, 493.88], [220.0, 261.63, 329.63, 440.0], [293.66, 349.23, 440.0, 523.25]],
+  };
+  const chords = chordSets[mood] || chordSets.cinematic;
+  const noteStep = 0.45;
+  for (let n = 0; n * noteStep < durationSec - 0.15; n++) {
+    const t0 = n * noteStep;
+    const ch = chords[Math.floor(n / 4) % chords.length];
+    const freq = ch[n % ch.length];
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = "sine";
+    osc.frequency.value = freq;
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.linearRampToValueAtTime(0.14, t0 + 0.025);
+    g.gain.exponentialRampToValueAtTime(0.0008, Math.min(durationSec, t0 + 0.40));
+    osc.connect(g).connect(musicFilter);
+    osc.start(t0);
+    osc.stop(Math.min(durationSec, t0 + 0.42));
+  }
+
+  // 3. Clean musical Foley SFX cues (no harsh sawtooth buzz)
+  const sfxBus = ctx.createGain();
+  sfxBus.gain.value = 0.28;
+  sfxBus.connect(master);
+
   beats.forEach((beat, bi) => {
-    const t = Math.min(durationSec - 0.1, bi * beatDur);
-    if (t < 0) return;
+    const t = timings[bi]?.start ?? 0;
+    if (t < 0 || t >= durationSec - 0.1) return;
     const osc = ctx.createOscillator();
     const g = ctx.createGain();
     const cue = beat.sfx || "whoosh";
     if (cue === "cannon") {
-      osc.type = "sawtooth";
-      osc.frequency.setValueAtTime(110, t);
-      osc.frequency.exponentialRampToValueAtTime(30, t + 0.38);
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(160, t);
+      osc.frequency.exponentialRampToValueAtTime(62, t + 0.22);
       g.gain.setValueAtTime(0.45, t);
-      g.gain.exponentialRampToValueAtTime(0.001, t + 0.40);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.25);
     } else if (cue === "sparkle") {
       osc.type = "sine";
       osc.frequency.setValueAtTime(880, t);
       osc.frequency.setValueAtTime(1320, t + 0.08);
       g.gain.setValueAtTime(0.24, t);
-      g.gain.exponentialRampToValueAtTime(0.001, t + 0.32);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
     } else if (cue === "ping") {
       osc.type = "sine";
       osc.frequency.setValueAtTime(1046, t);
-      g.gain.setValueAtTime(0.26, t);
-      g.gain.exponentialRampToValueAtTime(0.001, t + 0.25);
+      g.gain.setValueAtTime(0.22, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
     } else {
-      osc.type = "triangle";
-      osc.frequency.setValueAtTime(300, t);
-      osc.frequency.exponentialRampToValueAtTime(640, t + 0.12);
-      g.gain.setValueAtTime(0.24, t);
-      g.gain.exponentialRampToValueAtTime(0.001, t + 0.15);
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(340, t);
+      osc.frequency.exponentialRampToValueAtTime(660, t + 0.11);
+      g.gain.setValueAtTime(0.20, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
     }
-    osc.connect(g).connect(master);
+    osc.connect(g).connect(sfxBus);
     osc.start(t);
-    osc.stop(Math.min(durationSec, t + 0.44));
+    osc.stop(Math.min(durationSec, t + 0.30));
   });
 
   return await ctx.startRendering();
 }
 
-function buildSrtFromBeats(beats, beatDuration) {
+function buildSrtFromBeats(beats, timings) {
   const fmt = (sec) => {
     const ms = Math.max(0, Math.round(sec * 1000));
     const h = String(Math.floor(ms / 3600000)).padStart(2, "0");
@@ -894,21 +980,33 @@ function buildSrtFromBeats(beats, beatDuration) {
   let out = "";
   let idx = 1;
   beats.forEach((b, bi) => {
+    const tm = timings[bi];
     const words = b.text.split(/\s+/);
     const chunks = [];
     for (let i = 0; i < words.length; i += 4) chunks.push(words.slice(i, i + 4).join(" "));
-    const step = beatDuration / Math.max(1, chunks.length);
+    const speakSpan = Math.min(tm.dur, Math.max(1.2, tm.spokenDur));
+    const step = speakSpan / Math.max(1, chunks.length);
     chunks.forEach((txt, ci) => {
-      const s0 = bi * beatDuration + ci * step;
+      const s0 = tm.start + ci * step;
       out += `${idx++}\n${fmt(s0)} --> ${fmt(s0 + step)}\n${txt}\n\n`;
     });
   });
   return out;
 }
 
-function drawFrameToCanvas(ctx, w, h, story, plates, ballMap, ballR, tSec, beatDur, durationTarget) {
-  const bi = Math.min(story.beats.length - 1, Math.floor(tSec / beatDur));
-  const bProg = Math.min(1, (tSec - bi * beatDur) / beatDur);
+function drawFrameToCanvas(ctx, w, h, story, plates, ballMap, ballR, tSec, timings, totalDuration) {
+  let bi = story.beats.length - 1;
+  for (let i = 0; i < timings.length; i++) {
+    if (tSec < timings[i].start + timings[i].dur) {
+      bi = i;
+      break;
+    }
+  }
+  const tm = timings[bi];
+  const localT = Math.max(0, tSec - tm.start);
+  const bProg = Math.min(1, localT / Math.max(0.1, tm.dur));
+  const speechProg = Math.min(1, localT / Math.max(0.1, tm.spokenDur));
+  const isSpeaking = localT <= tm.spokenDur;
   const beat = story.beats[bi];
   const plate = plates[bi];
 
@@ -986,7 +1084,7 @@ function drawFrameToCanvas(ctx, w, h, story, plates, ballMap, ballR, tSec, beatD
 
   const isFight = beat.stype === "battle_clash" && (beat.actors || []).length >= 2;
   const stageY = h * 0.70;
-  const mouthOpen = 0.25 + 0.55 * Math.abs(Math.sin(tSec * 14));
+  const mouthOpen = isSpeaking ? (0.25 + 0.55 * Math.abs(Math.sin(tSec * 14))) : 0.0;
   const isBlink = tSec % 3.2 > 2.95;
 
   (beat.actors || []).forEach((a, ai) => {
@@ -1052,7 +1150,7 @@ function drawFrameToCanvas(ctx, w, h, story, plates, ballMap, ballR, tSec, beatD
   ctx.textAlign = "left";
   ctx.fillText(bTxt, w * 0.05 + 13, h * 0.085 + Math.max(32, h * 0.026) / 2);
 
-  if (durationTarget - tSec <= 2.8) {
+  if (totalDuration - tSec <= 2.8) {
     const lTxt = "LIKE & SUBSCRIBE FOR MORE!";
     ctx.font = `900 ${Math.max(18, Math.round(w / 32))}px "Segoe UI", Arial, sans-serif`;
     const lw = ctx.measureText(lTxt).width + 48;
@@ -1068,7 +1166,7 @@ function drawFrameToCanvas(ctx, w, h, story, plates, ballMap, ballR, tSec, beatD
   }
 
   const words = beat.text.split(/\s+/);
-  const wi = Math.min(words.length - 1, Math.floor(bProg * words.length));
+  const wi = Math.min(words.length - 1, Math.floor(speechProg * words.length));
   const winStart = Math.max(0, Math.floor(wi / 4) * 4);
   const phrase = words.slice(winStart, winStart + 4);
   const cfsz = Math.max(34, Math.round(w * 0.056));
@@ -1109,57 +1207,11 @@ async function pickH264Config(w, h, fps) {
   return null;
 }
 
-async function encodeWithWebCodecs({ w, h, fps, durationTarget, story, plates, ballMap, ballR, beatDur, canvasEl, ctx, onProgress }) {
+async function encodeWithWebCodecs({ w, h, fps, totalDuration, story, plates, ballMap, ballR, timings, canvasEl, ctx, onProgress }) {
   const videoConfig = await pickH264Config(w, h, fps);
   if (!videoConfig) return null;
 
-  // Encode real offline stereo music + SFX track first so we only declare an audio track if encoding succeeds
-  const encodedAudio = [];
-  if (typeof AudioEncoder !== "undefined" && typeof AudioData !== "undefined") {
-    try {
-      const audioConfig = { codec: "mp4a.40.2", numberOfChannels: 2, sampleRate: 48000, bitrate: 128_000 };
-      const res = await AudioEncoder.isConfigSupported(audioConfig);
-      if (res.supported) {
-        onProgress(20, "Synthesizing stereo music & Foley SFX audio track...");
-        const audioBuf = await synthesizeOfflineStereoAudio(story.music_mood, story.beats, beatDur, durationTarget, 48000);
-        let audioErr = null;
-        const audioEncoder = new AudioEncoder({
-          output: (chunk, meta) => encodedAudio.push({ chunk, meta }),
-          error: (e) => { audioErr = e; },
-        });
-        audioEncoder.configure(audioConfig);
-
-        const ch0 = audioBuf.getChannelData(0);
-        const ch1 = audioBuf.getChannelData(1);
-        const totalSamples = ch0.length;
-        const block = 1024;
-        for (let offset = 0; offset < totalSamples; offset += block) {
-          if (audioErr) break;
-          const count = Math.min(block, totalSamples - offset);
-          const planar = new Float32Array(count * 2);
-          planar.set(ch0.subarray(offset, offset + count), 0);
-          planar.set(ch1.subarray(offset, offset + count), count);
-          const ad = new AudioData({
-            format: "f32-planar",
-            sampleRate: 48000,
-            numberOfFrames: count,
-            numberOfChannels: 2,
-            timestamp: Math.round((offset / 48000) * 1_000_000),
-            data: planar,
-          });
-          audioEncoder.encode(ad);
-          ad.close();
-          while (audioEncoder.encodeQueueSize > 32) await sleep(2);
-        }
-        await audioEncoder.flush();
-        audioEncoder.close();
-        if (audioErr) encodedAudio.length = 0;
-      }
-    } catch (e) {
-      console.warn("AudioEncoder unavailable, continuing video-only:", e);
-      encodedAudio.length = 0;
-    }
-  }
+  const encodedAudio = await encodeAudioWithWebCodecs("mp4a.40.2", story, timings, totalDuration, onProgress);
 
   const hasAudio = encodedAudio.length > 0;
   const target = new ArrayBufferTarget();
@@ -1185,14 +1237,14 @@ async function encodeWithWebCodecs({ w, h, fps, durationTarget, story, plates, b
   videoEncoder.configure(videoConfig);
 
   // Deterministic frame-by-frame render (NEVER drops to 1 FPS!)
-  const totalFrames = Math.max(1, Math.round(durationTarget * fps));
+  const totalFrames = Math.max(1, Math.round(totalDuration * fps));
   const frameDurUs = Math.round(1_000_000 / fps);
   let thumbDataUrl = null;
 
   for (let i = 0; i < totalFrames; i++) {
     if (encodeError) throw encodeError;
     const tSec = i / fps;
-    drawFrameToCanvas(ctx, w, h, story, plates, ballMap, ballR, tSec, beatDur, durationTarget);
+    drawFrameToCanvas(ctx, w, h, story, plates, ballMap, ballR, tSec, timings, totalDuration);
 
     if (!thumbDataUrl && i === Math.floor(totalFrames * 0.12)) {
       thumbDataUrl = canvasEl.toDataURL("image/png");
@@ -1245,15 +1297,15 @@ async function pickWebmVideoConfig(w, h, fps) {
   return null;
 }
 
-async function encodeAudioWithWebCodecs(codec, story, beatDur, durationTarget, onProgress) {
+async function encodeAudioWithWebCodecs(codec, story, timings, totalDuration, onProgress) {
   const encodedAudio = [];
   if (typeof AudioEncoder === "undefined" || typeof AudioData === "undefined") return encodedAudio;
   try {
     const audioConfig = { codec, numberOfChannels: 2, sampleRate: 48000, bitrate: 128_000 };
     const res = await AudioEncoder.isConfigSupported(audioConfig);
     if (!res.supported) return encodedAudio;
-    onProgress(20, "Synthesizing stereo music & Foley SFX audio track...");
-    const audioBuf = await synthesizeOfflineStereoAudio(story.music_mood, story.beats, beatDur, durationTarget, 48000);
+    onProgress(20, "Mixing spoken voice-over, clean music & Foley SFX...");
+    const audioBuf = await synthesizeOfflineStereoAudio(story.music_mood, story.beats, timings, totalDuration, 48000);
     let audioErr = null;
     const audioEncoder = new AudioEncoder({
       output: (chunk, meta) => encodedAudio.push({ chunk, meta }),
@@ -1293,11 +1345,11 @@ async function encodeAudioWithWebCodecs(codec, story, beatDur, durationTarget, o
   return encodedAudio;
 }
 
-async function encodeWithWebCodecsWebm({ w, h, fps, durationTarget, story, plates, ballMap, ballR, beatDur, canvasEl, ctx, onProgress }) {
+async function encodeWithWebCodecsWebm({ w, h, fps, totalDuration, story, plates, ballMap, ballR, timings, canvasEl, ctx, onProgress }) {
   const picked = await pickWebmVideoConfig(w, h, fps);
   if (!picked) return null;
 
-  const encodedAudio = await encodeAudioWithWebCodecs("opus", story, beatDur, durationTarget, onProgress);
+  const encodedAudio = await encodeAudioWithWebCodecs("opus", story, timings, totalDuration, onProgress);
   const hasAudio = encodedAudio.length > 0;
 
   const target = new WebmArrayBufferTarget();
@@ -1321,13 +1373,13 @@ async function encodeWithWebCodecsWebm({ w, h, fps, durationTarget, story, plate
   });
   videoEncoder.configure(picked.cfg);
 
-  const totalFrames = Math.max(1, Math.round(durationTarget * fps));
+  const totalFrames = Math.max(1, Math.round(totalDuration * fps));
   const frameDurUs = Math.round(1_000_000 / fps);
   let thumbDataUrl = null;
 
   for (let i = 0; i < totalFrames; i++) {
     if (encodeError) throw encodeError;
-    drawFrameToCanvas(ctx, w, h, story, plates, ballMap, ballR, i / fps, beatDur, durationTarget);
+    drawFrameToCanvas(ctx, w, h, story, plates, ballMap, ballR, i / fps, timings, totalDuration);
     if (!thumbDataUrl && i === Math.floor(totalFrames * 0.12)) {
       thumbDataUrl = canvasEl.toDataURL("image/png");
     }
@@ -1356,7 +1408,7 @@ async function encodeWithWebCodecsWebm({ w, h, fps, durationTarget, story, plate
   };
 }
 
-async function encodeWithMediaRecorderFallback({ w, h, fps, durationTarget, story, plates, ballMap, ballR, beatDur, canvasEl, ctx, onProgress }) {
+async function encodeWithMediaRecorderFallback({ w, h, fps, totalDuration, story, plates, ballMap, ballR, timings, canvasEl, ctx, onProgress }) {
   const mimeCandidates = ["video/webm;codecs=vp8,opus", "video/webm;codecs=vp9,opus", "video/webm", "video/mp4"];
   const chosenMime = mimeCandidates.find((m) => window.MediaRecorder?.isTypeSupported?.(m)) || "";
   const ext = chosenMime.includes("mp4") ? "mp4" : "webm";
@@ -1372,12 +1424,12 @@ async function encodeWithMediaRecorderFallback({ w, h, fps, durationTarget, stor
   });
   recorder.start(200);
 
-  const totalFrames = Math.max(1, Math.round(durationTarget * fps));
+  const totalFrames = Math.max(1, Math.round(totalDuration * fps));
   const startWall = performance.now();
   const stepMs = 1000 / fps;
   let thumbDataUrl = null;
   for (let i = 0; i < totalFrames; i++) {
-    drawFrameToCanvas(ctx, w, h, story, plates, ballMap, ballR, i / fps, beatDur, durationTarget);
+    drawFrameToCanvas(ctx, w, h, story, plates, ballMap, ballR, i / fps, timings, totalDuration);
     if (track?.requestFrame) track.requestFrame();
     if (!thumbDataUrl && i === Math.floor(totalFrames * 0.12)) thumbDataUrl = canvasEl.toDataURL("image/png");
     if (i % 5 === 0) {
@@ -1411,10 +1463,12 @@ export async function runBrowserProduction({ resolution, fps, durationTarget, ca
 
   onProgress(5, "Selecting unique Countryballs story & verifying facts...");
   const story = await selectStory(durationTarget);
-  const beatDur = durationTarget / story.beats.length;
 
-  onProgress(12, `Loading Esri Google-Maps tiles & 3D flag spheres for "${story.topic_title}"...`);
-  const plates = await Promise.all(story.beats.map((b) => buildMapPlate(b, story.is_historical, story.era_year, w, h)));
+  onProgress(10, `Generating spoken English voice-over & Esri maps for "${story.topic_title}"...`);
+  const [{ timings, actualDuration, hasSpeech }, plates] = await Promise.all([
+    prepareBeatTimings(story.beats, durationTarget),
+    Promise.all(story.beats.map((b) => buildMapPlate(b, story.is_historical, story.era_year, w, h))),
+  ]);
   const ballR = Math.round(w * 0.165);
   const ballPx = Math.round(ballR * 2.2);
   const ballMap = {};
@@ -1426,21 +1480,21 @@ export async function runBrowserProduction({ resolution, fps, durationTarget, ca
   }
 
   let result = await encodeWithWebCodecs({
-    w, h, fps: recFps, durationTarget, story, plates, ballMap, ballR, beatDur, canvasEl, ctx, onProgress,
+    w, h, fps: recFps, totalDuration: actualDuration, story, plates, ballMap, ballR, timings, canvasEl, ctx, onProgress,
   });
   if (!result) {
     result = await encodeWithWebCodecsWebm({
-      w, h, fps: recFps, durationTarget, story, plates, ballMap, ballR, beatDur, canvasEl, ctx, onProgress,
+      w, h, fps: recFps, totalDuration: actualDuration, story, plates, ballMap, ballR, timings, canvasEl, ctx, onProgress,
     });
   }
   if (!result) {
     onProgress(22, "Using compatibility recorder fallback...");
     result = await encodeWithMediaRecorderFallback({
-      w, h, fps: recFps, durationTarget, story, plates, ballMap, ballR, beatDur, canvasEl, ctx, onProgress,
+      w, h, fps: recFps, totalDuration: actualDuration, story, plates, ballMap, ballR, timings, canvasEl, ctx, onProgress,
     });
   }
 
-  const srtText = buildSrtFromBeats(story.beats, beatDur);
+  const srtText = buildSrtFromBeats(story.beats, timings);
   const srtBlob = new Blob([srtText], { type: "text/plain;charset=utf-8" });
   const id = Math.random().toString(16).slice(2, 14);
   const filename = `country_world_${id}_${w}x${h}_${recFps}fps.${result.ext}`;
@@ -1473,10 +1527,11 @@ export async function runBrowserProduction({ resolution, fps, durationTarget, ca
       width: w,
       height: h,
       fps: recFps,
-      duration_sec: durationTarget,
+      duration_sec: Number(actualDuration.toFixed(1)),
       file_size_mb: Number((result.blob.size / (1024 * 1024)).toFixed(2)),
       encoder: result.encoder || "webcodecs",
       has_audio: Boolean(result.hasAudio),
+      has_voiceover: hasSpeech,
     },
     browser_mode: true,
     created_at: new Date().toISOString(),
