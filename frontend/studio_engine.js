@@ -183,8 +183,149 @@ const CURATED_TOPICS = [
     ],
     fact_check_summary: "In 2015, India and Bangladesh peacefully swapped 111 Indian and 51 Bangladeshi enclaves.",
     beats: [
-      { stype: "hybrid_map_balls", text: "162 pockets of India and Bangladesh were trapped inside each other for nearly 70 years!", sfx: "ping", zoom: 3.6, zt: 4.6, lat: 26.3, lon: 89.2, focus: ["India", "Bangladesh"], markers: [{ label: "Cooch Behar", lat: 26.32, lon: 89.45, kind: "landmark" }], actors: [{ name: "India", iso2: "in", expr: "worried", pos: "left", tag: "162 pockets!", acc: "none" }, { name: "Bangladesh", iso2: "bd", expr: "shocked", pos: "right", tag: "Maze border!", acc: "none" }], kw: ["162", "India"] },
-      { stype: "hybrid_map_balls", text: "At midnight in 2015, both nations swapped every enclave peacefully — zero shots fired!", sfx: "sparkle", zoom: 3.3, zt: 4.1, lat: 25.2, lon: 89.5, focus: ["India", "Bangladesh"], markers: [{ label: "2015 Peace Swap", lat: 26.32, lon: 89.45, kind: "landmark" }], actors: [{ name: "India", iso2: "in", expr: "happy", pos: "left", tag: "Like & Subscribe!", acc: "none" }, { name: "Bangladesh", iso2: "bd", expr: "happy", pos: "right", tag: "Peace wins!", acc: "none" }], kw: ["2015", "subscribe"] },
+      { stype: "hybrid_map_balls", tone: "excited", text: "Wait a second! 162 pockets of India and Bangladesh were trapped inside each other for 70 years!", sfx: "ping", zoom: 3.6, zt: 4.6, lat: 26.3, lon: 89.2, focus: ["India", "Bangladesh"], markers: [{ label: "Cooch Behar", lat: 26.32, lon: 89.45, kind: "landmark" }], actors: [{ name: "India", iso2: "in", expr: "angry", pos: "left", tag: "162 pockets?!", acc: "none" }, { name: "Bangladesh", iso2: "bd", expr: "shocked", pos: "right", tag: "Maze border!", acc: "none" }], kw: ["162", "India"] },
+      { stype: "hybrid_map_balls", tone: "funny", text: "At midnight in 2015, they swapped every enclave peacefully — and laughed all the way! Hit like and subscribe!", sfx: "sparkle", zoom: 3.3, zt: 4.1, lat: 25.2, lon: 89.5, focus: ["India", "Bangladesh"], markers: [{ label: "2015 Peace Swap", lat: 26.32, lon: 89.45, kind: "landmark" }], actors: [{ name: "India", iso2: "in", expr: "laughing", pos: "left", tag: "HAHA! Fixed!", acc: "none" }, { name: "Bangladesh", iso2: "bd", expr: "happy", pos: "right", tag: "Like & Subscribe!", acc: "none" }], kw: ["2015", "subscribe"] },
+    ],
+  },
+  {
+    topic_title: "How Australia Actually Lost a War to Emus",
+    topic_category: "Funny Countryballs History",
+    era_year: 1932,
+    is_historical: true,
+    era_label: "1932 Great Emu War",
+    music_mood: "comedy",
+    wiki_slug: "Emu_War",
+    lat: -31.2, lon: 118.2,
+    characters: [
+      { name: "Australia", iso2: "au", accessory: "none" },
+      { name: "New Zealand", iso2: "nz", accessory: "sunglasses" },
+    ],
+    fact_check_summary: "In 1932, Australian soldiers with Lewis machine guns failed to stop 20,000 emus in Western Australia.",
+    beats: [
+      { stype: "battle_clash", tone: "funny", text: "In 1932, Australia got SO angry at 20,000 giant emus eating wheat that they sent the army!", sfx: "cannon", zoom: 3.0, zt: 3.9, lat: -31.2, lon: 118.2, focus: ["Australia"], markers: [{ label: "Campion 1932", lat: -31.0, lon: 118.4, kind: "battle" }], actors: [{ name: "Australia", iso2: "au", expr: "angry", pos: "left", tag: "GET OUT BIRDS!", acc: "helmet" }, { name: "New Zealand", iso2: "nz", expr: "laughing", pos: "right", tag: "Haha seriously?!", acc: "sunglasses" }], kw: ["1932", "emus"] },
+      { stype: "hybrid_map_balls", tone: "funny", text: "Haha! The emus split into guerrilla squads, dodged machine guns, and Australia retreated!", sfx: "ping", zoom: 3.4, zt: 4.3, lat: -31.5, lon: 119.0, focus: ["Australia"], markers: [{ label: "Emus Win!", lat: -31.2, lon: 118.2, kind: "battle" }], actors: [{ name: "Australia", iso2: "au", expr: "shocked", pos: "left", tag: "THEY FLANKED US!", acc: "helmet" }, { name: "New Zealand", iso2: "nz", expr: "laughing", pos: "right", tag: "LOL! 0 - 1 Birds!", acc: "sunglasses" }], kw: ["guerrilla", "retreated"] },
+      { stype: "hybrid_map_balls", tone: "excited", text: "100% real history! Smash like and subscribe if you laughed at Australia!", sfx: "sparkle", zoom: 2.5, zt: 3.2, lat: -26.0, lon: 134.0, focus: ["Australia", "New Zealand"], markers: [{ label: "Western Australia", lat: -31.2, lon: 118.2, kind: "landmark" }], actors: [{ name: "New Zealand", iso2: "nz", expr: "laughing", pos: "left", tag: "Like & Subscribe!", acc: "sunglasses" }, { name: "Australia", iso2: "au", expr: "angry", pos: "right", tag: "STOP LAUGHING!", acc: "none" }], kw: ["like", "subscribe"] },
+    ],
+  },
+  {
+    topic_title: "How Liechtenstein Sent 80 Soldiers & Returned With 81",
+    topic_category: "Unexpected Facts About Nations",
+    era_year: 1866,
+    is_historical: true,
+    era_label: "1866 Austro-Prussian War",
+    music_mood: "comedy",
+    wiki_slug: "Liechtenstein",
+    lat: 47.14, lon: 9.52,
+    characters: [
+      { name: "Liechtenstein", iso2: "li", accessory: "crown" },
+      { name: "Austria", iso2: "at", accessory: "none" },
+      { name: "Italy", iso2: "it", accessory: "none" },
+    ],
+    fact_check_summary: "In 1866, Liechtenstein deployed 80 men to guard the Tyrolean border and returned with 81 after befriending an Austrian liaison.",
+    beats: [
+      { stype: "hybrid_map_balls", tone: "excited", text: "In 1866, tiny Liechtenstein marched 80 soldiers off to war — and came back with 81!", sfx: "ping", zoom: 4.0, zt: 4.9, lat: 47.14, lon: 9.52, focus: ["Liechtenstein", "Austria"], markers: [{ label: "Vaduz 1866", lat: 47.14, lon: 9.52, kind: "landmark" }], actors: [{ name: "Liechtenstein", iso2: "li", expr: "heroic", pos: "left", tag: "80 strong!", acc: "helmet" }, { name: "Austria", iso2: "at", expr: "curious", pos: "right", tag: "Wait... how 81?", acc: "none" }], kw: ["1866", "81"] },
+      { stype: "hybrid_map_balls", tone: "funny", text: "Zero battles happened! They drank wine in the Alps, made a new Austrian buddy, and went home laughing!", sfx: "sparkle", zoom: 3.6, zt: 4.4, lat: 46.5, lon: 10.6, focus: ["Liechtenstein", "Austria", "Italy"], markers: [{ label: "Tyrol Border", lat: 46.5, lon: 10.5, kind: "landmark" }], actors: [{ name: "Liechtenstein", iso2: "li", expr: "laughing", pos: "left", tag: "HAHA! +1 Friend!", acc: "crown" }, { name: "Italy", iso2: "it", expr: "laughing", pos: "right", tag: "Best war ever!", acc: "none" }], kw: ["wine", "laughing"] },
+      { stype: "hybrid_map_balls", tone: "excited", text: "Negative one casualties! Hit like and subscribe for more crazy history!", sfx: "sparkle", zoom: 3.2, zt: 3.8, lat: 47.14, lon: 9.52, focus: ["Liechtenstein"], markers: [{ label: "100% Real", lat: 47.14, lon: 9.52, kind: "landmark" }], actors: [{ name: "Liechtenstein", iso2: "li", expr: "happy", pos: "center", tag: "Like & Subscribe!", acc: "crown" }], kw: ["like", "subscribe"] },
+    ],
+  },
+  {
+    topic_title: "The 50-Year Whisky War Between Canada & Denmark",
+    topic_category: "Country Rivalries",
+    era_year: 2022,
+    is_historical: false,
+    era_label: "Hans Island Border Dispute",
+    music_mood: "comedy",
+    wiki_slug: "Whisky_War",
+    lat: 80.82, lon: -66.46,
+    characters: [
+      { name: "Canada", iso2: "ca", accessory: "none" },
+      { name: "Denmark", iso2: "dk", accessory: "none" },
+    ],
+    fact_check_summary: "Canada and Denmark peacefully disputed Hans Island for decades by leaving Canadian whisky and Danish schnapps for each other.",
+    beats: [
+      { stype: "battle_clash", tone: "angry", text: "For 50 years, Canada and Denmark fought a furious territorial war over one tiny Arctic rock!", sfx: "cannon", zoom: 2.8, zt: 3.6, lat: 76.0, lon: -65.0, focus: ["Canada", "Greenland"], markers: [{ label: "Hans Island", lat: 80.82, lon: -66.46, kind: "battle" }], actors: [{ name: "Canada", iso2: "ca", expr: "angry", pos: "left", tag: "MY ROCK!", acc: "none" }, { name: "Denmark", iso2: "dk", expr: "angry", pos: "right", tag: "NO, MINE!", acc: "none" }], kw: ["50", "Arctic"] },
+      { stype: "hybrid_map_balls", tone: "funny", text: "Haha! Instead of bullets, soldiers planted their flag and left a bottle of whisky or schnapps!", sfx: "ping", zoom: 3.5, zt: 4.3, lat: 80.82, lon: -66.46, focus: ["Canada", "Greenland"], markers: [{ label: "Free Drinks!", lat: 80.82, lon: -66.46, kind: "landmark" }], actors: [{ name: "Canada", iso2: "ca", expr: "laughing", pos: "left", tag: "Take some whisky!", acc: "none" }, { name: "Denmark", iso2: "dk", expr: "smug", pos: "right", tag: "Cheers neighbor!", acc: "none" }], kw: ["whisky", "schnapps"] },
+      { stype: "hybrid_map_balls", tone: "excited", text: "In 2022 they split it 50-50 — giving Canada a border with Europe! Like and subscribe!", sfx: "sparkle", zoom: 2.4, zt: 3.2, lat: 72.0, lon: -55.0, focus: ["Canada", "Greenland"], markers: [{ label: "2022 Peace Deal", lat: 80.82, lon: -66.46, kind: "landmark" }], actors: [{ name: "Canada", iso2: "ca", expr: "happy", pos: "left", tag: "Like & Subscribe!", acc: "none" }, { name: "Denmark", iso2: "dk", expr: "laughing", pos: "right", tag: "HAHA! GG!", acc: "none" }], kw: ["2022", "subscribe"] },
+    ],
+  },
+  {
+    topic_title: "How The Netherlands Stole Land From The Ocean",
+    topic_category: "Geographical Mysteries",
+    era_year: 2026,
+    is_historical: false,
+    era_label: "Modern Engineering Marvel",
+    music_mood: "educational",
+    wiki_slug: "Flevoland",
+    lat: 52.52, lon: 5.5,
+    characters: [
+      { name: "Netherlands", iso2: "nl", accessory: "none" },
+      { name: "Germany", iso2: "de", accessory: "none" },
+    ],
+    fact_check_summary: "The Netherlands reclaimed the entire 12th province of Flevoland from the sea using dikes and pumping stations.",
+    beats: [
+      { stype: "hybrid_map_balls", tone: "angry", text: "When the North Sea kept flooding the Dutch, the Netherlands got angry and yelled: 'Fine, I'll delete the ocean!'", sfx: "cannon", zoom: 4.1, zt: 5.0, lat: 52.5, lon: 5.4, focus: ["Netherlands"], markers: [{ label: "Flevoland", lat: 52.52, lon: 5.5, kind: "landmark" }], actors: [{ name: "Netherlands", iso2: "nl", expr: "angry", pos: "left", tag: "BACK OFF SEA!", acc: "none" }, { name: "Germany", iso2: "de", expr: "shocked", pos: "right", tag: "Wait WHAT?!", acc: "none" }], kw: ["delete", "ocean"] },
+      { stype: "animated_map", tone: "funny", text: "They built giant dikes, pumped out an entire sea, and created a brand new province called Flevoland!", sfx: "whoosh", zoom: 4.6, zt: 5.4, lat: 52.52, lon: 5.5, focus: ["Netherlands"], markers: [{ label: "Free Real Estate!", lat: 52.52, lon: 5.5, kind: "landmark" }], actors: [{ name: "Netherlands", iso2: "nl", expr: "laughing", pos: "center", tag: "HAHA! Free land!", acc: "sunglasses" }], kw: ["Flevoland", "province"] },
+      { stype: "hybrid_map_balls", tone: "excited", text: "God created the Earth, but the Dutch built the Netherlands — hit like and subscribe!", sfx: "sparkle", zoom: 3.6, zt: 4.3, lat: 52.3, lon: 5.2, focus: ["Netherlands", "Germany"], markers: [{ label: "12th Province", lat: 52.52, lon: 5.5, kind: "landmark" }], actors: [{ name: "Netherlands", iso2: "nl", expr: "smug", pos: "left", tag: "Like & Subscribe!", acc: "sunglasses" }, { name: "Germany", iso2: "de", expr: "happy", pos: "right", tag: "Respect!", acc: "none" }], kw: ["like", "subscribe"] },
+    ],
+  },
+  {
+    topic_title: "Why Switzerland Wired Every Bridge to Explode",
+    topic_category: "Unexpected Facts About Nations",
+    era_year: 2014,
+    is_historical: false,
+    era_label: "Cold War Fortress Strategy",
+    music_mood: "dramatic",
+    wiki_slug: "National_Redoubt_(Switzerland)",
+    lat: 46.8, lon: 8.2,
+    characters: [
+      { name: "Switzerland", iso2: "ch", accessory: "sunglasses" },
+      { name: "France", iso2: "fr", accessory: "beret" },
+    ],
+    fact_check_summary: "Until 2014, Switzerland kept demolition charges inside over 3,000 bridges, tunnels, and mountain roads to deter invasion.",
+    beats: [
+      { stype: "hybrid_map_balls", tone: "excited", text: "Everyone thinks Switzerland is peaceful — until you see what they hid inside 3,000 bridges!", sfx: "ping", zoom: 4.2, zt: 5.0, lat: 46.8, lon: 8.2, focus: ["Switzerland"], markers: [{ label: "3,000+ Traps", lat: 46.8, lon: 8.2, kind: "battle" }], actors: [{ name: "Switzerland", iso2: "ch", expr: "smug", pos: "left", tag: "Don't invade me.", acc: "sunglasses" }, { name: "France", iso2: "fr", expr: "shocked", pos: "right", tag: "Wait why?!", acc: "beret" }], kw: ["Switzerland", "3,000"] },
+      { stype: "battle_clash", tone: "funny", text: "They packed mountain tunnels with explosives AND built fake houses hiding giant artillery cannons! Haha!", sfx: "cannon", zoom: 4.6, zt: 5.3, lat: 46.6, lon: 8.5, focus: ["Switzerland"], markers: [{ label: "Fake Chalets!", lat: 46.6, lon: 8.5, kind: "battle" }], actors: [{ name: "Switzerland", iso2: "ch", expr: "laughing", pos: "left", tag: "HAHA! Surprise!", acc: "sunglasses" }, { name: "France", iso2: "fr", expr: "worried", pos: "right", tag: "I'm staying home!", acc: "beret" }], kw: ["explosives", "cannons"] },
+      { stype: "hybrid_map_balls", tone: "excited", text: "Neutrality with teeth! Hit like and subscribe for more wild Countryballs secrets!", sfx: "sparkle", zoom: 3.6, zt: 4.2, lat: 46.8, lon: 8.2, focus: ["Switzerland"], markers: [{ label: "Alps Fortress", lat: 46.8, lon: 8.2, kind: "landmark" }], actors: [{ name: "Switzerland", iso2: "ch", expr: "happy", pos: "center", tag: "Like & Subscribe!", acc: "sunglasses" }], kw: ["like", "subscribe"] },
+    ],
+  },
+  {
+    topic_title: "Why Landlocked Mongolia Has a Navy",
+    topic_category: "Interesting Cultural Differences",
+    era_year: 2026,
+    is_historical: false,
+    era_label: "Modern Landlocked Navy",
+    music_mood: "comedy",
+    wiki_slug: "Mongolian_Armed_Forces",
+    lat: 51.0, lon: 100.4,
+    characters: [
+      { name: "Mongolia", iso2: "mn", accessory: "none" },
+      { name: "Russia", iso2: "ru", accessory: "none" },
+    ],
+    fact_check_summary: "Landlocked Mongolia historically operated a tiny 7-man tugboat navy on Lake Khovsgol.",
+    beats: [
+      { stype: "hybrid_map_balls", tone: "funny", text: "Mongolia is surrounded by land for 1,000 kilometers — yet they proudly brag about their NAVY! Haha!", sfx: "ping", zoom: 2.8, zt: 3.6, lat: 47.0, lon: 104.0, focus: ["Mongolia", "Russia"], markers: [{ label: "Zero Ocean!", lat: 47.9, lon: 106.9, kind: "landmark" }], actors: [{ name: "Mongolia", iso2: "mn", expr: "heroic", pos: "left", tag: "FEAR MY FLEET!", acc: "none" }, { name: "Russia", iso2: "ru", expr: "laughing", pos: "right", tag: "HAHA! WHERE?!", acc: "none" }], kw: ["Mongolia", "NAVY"] },
+      { stype: "animated_map", tone: "funny", text: "It was ONE Soviet tugboat on Lake Khovsgol with seven sailors — and only ONE of them could swim!", sfx: "whoosh", zoom: 4.0, zt: 4.8, lat: 51.0, lon: 100.4, focus: ["Mongolia"], markers: [{ label: "1 Tugboat!", lat: 51.0, lon: 100.4, kind: "landmark" }], actors: [{ name: "Mongolia", iso2: "mn", expr: "smug", pos: "left", tag: "Still counts!", acc: "none" }, { name: "Russia", iso2: "ru", expr: "laughing", pos: "right", tag: "LOL! 7 sailors!", acc: "none" }], kw: ["tugboat", "swim"] },
+      { stype: "hybrid_map_balls", tone: "excited", text: "Undefeated on Lake Khovsgol! Smash like and subscribe for more funny map facts!", sfx: "sparkle", zoom: 3.0, zt: 3.7, lat: 48.0, lon: 103.0, focus: ["Mongolia"], markers: [{ label: "Lake Khovsgol", lat: 51.0, lon: 100.4, kind: "landmark" }], actors: [{ name: "Mongolia", iso2: "mn", expr: "laughing", pos: "center", tag: "Like & Subscribe!", acc: "none" }], kw: ["like", "subscribe"] },
+    ],
+  },
+  {
+    topic_title: "The 1859 Pig War That Almost Started a Real War",
+    topic_category: "Border Disputes",
+    era_year: 1859,
+    is_historical: true,
+    era_label: "1859 San Juan Island Crisis",
+    music_mood: "dramatic",
+    wiki_slug: "Pig_War_(1859)",
+    lat: 48.53, lon: -123.08,
+    characters: [
+      { name: "United States", iso2: "us", accessory: "sunglasses" },
+      { name: "United Kingdom", iso2: "gb", accessory: "tophat" },
+    ],
+    fact_check_summary: "In 1859, an American farmer shot a British pig on San Juan Island, sparking a military standoff with zero human casualties.",
+    beats: [
+      { stype: "battle_clash", tone: "angry", text: "In 1859, an angry American farmer shot a British pig eating his potatoes — and BOTH empires sent warships!", sfx: "cannon", zoom: 4.0, zt: 4.9, lat: 48.53, lon: -123.08, focus: ["United States", "Canada"], markers: [{ label: "San Juan Island", lat: 48.53, lon: -123.08, kind: "battle" }], actors: [{ name: "United States", iso2: "us", expr: "angry", pos: "left", tag: "MY POTATOES!", acc: "sunglasses" }, { name: "United Kingdom", iso2: "gb", expr: "angry", pos: "right", tag: "YOU SHOT MY PIG!", acc: "tophat" }], kw: ["1859", "pig"] },
+      { stype: "hybrid_map_balls", tone: "funny", text: "Over 2,000 soldiers glared at each other, screamed insults, and the ONLY casualty in the entire war was that pig! Haha!", sfx: "ping", zoom: 4.3, zt: 5.1, lat: 48.53, lon: -123.08, focus: ["United States"], markers: [{ label: "0 Human Losses", lat: 48.53, lon: -123.08, kind: "landmark" }], actors: [{ name: "United States", iso2: "us", expr: "laughing", pos: "left", tag: "HAHA! Sorry!", acc: "sunglasses" }, { name: "United Kingdom", iso2: "gb", expr: "smug", pos: "right", tag: "Spot of tea?", acc: "tophat" }], kw: ["casualty", "pig"] },
+      { stype: "hybrid_map_balls", tone: "excited", text: "Yes, the Pig War is 100% real! Like and subscribe for the next Countryballs battle!", sfx: "sparkle", zoom: 3.4, zt: 4.0, lat: 48.53, lon: -123.08, focus: ["United States", "Canada"], markers: [{ label: "Peaceful 1872", lat: 48.53, lon: -123.08, kind: "landmark" }], actors: [{ name: "United States", iso2: "us", expr: "happy", pos: "left", tag: "Like & Subscribe!", acc: "sunglasses" }, { name: "United Kingdom", iso2: "gb", expr: "happy", pos: "right", tag: "Cheerio!", acc: "tophat" }], kw: ["like", "subscribe"] },
     ],
   },
 ];
@@ -204,6 +345,36 @@ const WIKI_SEEDS = [
   ["Battle_of_Trafalgar", "gb", "United Kingdom", "fr", "France", 1815, true, 36.18, -6.03],
   ["Kaliningrad_Oblast", "ru", "Russia", "pl", "Poland", 2026, false, 54.71, 20.51],
   ["Korean_Demilitarized_Zone", "kr", "South Korea", "kp", "North Korea", 1960, true, 37.95, 126.67],
+  ["Diomede_Islands", "us", "United States", "ru", "Russia", 2026, false, 65.76, -168.95],
+  ["Point_Roberts,_Washington", "us", "United States", "ca", "Canada", 2026, false, 48.98, -123.06],
+  ["Baarle-Hertog", "be", "Belgium", "nl", "Netherlands", 2026, false, 51.44, 4.93],
+  ["Vatican_City", "va", "Vatican City", "it", "Italy", 1929, false, 41.90, 12.45],
+  ["San_Marino", "sm", "San Marino", "it", "Italy", 1815, false, 43.94, 12.45],
+  ["Trans-Siberian_Railway", "ru", "Russia", "cn", "China", 1914, true, 56.0, 92.8],
+  ["Louisiana_Purchase", "us", "United States", "fr", "France", 1803, true, 38.6, -90.2],
+  ["Battle_of_Thermopylae", "gr", "Greece", "ir", "Iran", -500, true, 38.79, 22.53],
+  ["Maginot_Line", "fr", "France", "de", "Germany", 1938, true, 49.0, 7.5],
+  ["Silk_Road", "cn", "China", "tr", "Turkey", 1000, true, 39.65, 66.96],
+  ["Viking_expansion", "no", "Norway", "gb", "United Kingdom", 1000, true, 60.4, 5.3],
+  ["Bering_Strait", "ru", "Russia", "us", "United States", 2026, false, 65.7, -168.5],
+  ["Strait_of_Hormuz", "ir", "Iran", "om", "Oman", 2026, false, 26.56, 56.25],
+  ["Strait_of_Malacca", "my", "Malaysia", "id", "Indonesia", 2026, false, 2.5, 101.2],
+  ["Iceland", "is", "Iceland", "gb", "United Kingdom", 1975, true, 64.15, -21.94],
+  ["Bir_Tawil", "eg", "Egypt", "sd", "Sudan", 2026, false, 21.87, 33.74],
+  ["Andorra", "ad", "Andorra", "fr", "France", 2026, false, 42.5, 1.5],
+  ["Monaco", "mc", "Monaco", "fr", "France", 2026, false, 43.73, 7.42],
+  ["Krakatoa", "id", "Indonesia", "au", "Australia", 1883, true, -6.10, 105.42],
+  ["Chernobyl_disaster", "ua", "Ukraine", "ru", "Russia", 1986, true, 51.39, 30.09],
+  ["Mount_Everest", "np", "Nepal", "cn", "China", 2026, false, 27.98, 86.92],
+  ["Normandy_landings", "us", "United States", "de", "Germany", 1945, true, 49.36, -0.87],
+];
+
+const MALE_VOICES = [
+  "en-US-GuyNeural",
+  "en-US-AndrewNeural",
+  "en-US-BrianNeural",
+  "en-GB-RyanNeural",
+  "en-AU-WilliamNeural",
 ];
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -495,16 +666,26 @@ async function buildMapPlate(beat, isHistorical, eraYear, width, height) {
     }
   }
   const tiles = await Promise.all(jobs);
+  ctx.save();
+  try { ctx.filter = "saturate(1.26) contrast(1.07)"; } catch {}
   for (const { img, tx, ty } of tiles) {
     if (!img) continue;
     const dx = (tx * 256 - (cxTile - halfW)) * scale;
     const dy = (ty * 256 - (cyTile - halfH)) * scale;
     ctx.drawImage(img, dx, dy, 256 * scale + 1, 256 * scale + 1);
   }
+  ctx.restore();
 
   const geo = await loadGeoFeatures(eraYear, isHistorical);
   const focusLower = (beat.focus || []).map((f) => f.toLowerCase());
-  const colors = [["rgba(255,140,38,0.34)", "#ff6b00"], ["rgba(42,118,235,0.34)", "#1557d0"], ["rgba(235,64,95,0.34)", "#c91c3e"]];
+  const colors = [
+    ["rgba(255,115,24,0.40)", "#ff5500"],
+    ["rgba(37,99,235,0.38)", "#1d4ed8"],
+    ["rgba(225,29,72,0.38)", "#e11d48"],
+    ["rgba(16,185,129,0.38)", "#059669"],
+    ["rgba(147,51,234,0.38)", "#7e22ce"],
+    ["rgba(245,158,11,0.38)", "#d97706"],
+  ];
 
   function traceGeom(geom) {
     if (!geom) return;
@@ -640,15 +821,18 @@ function roundRect(ctx, x, y, w, h, r) {
 
 function drawActor(ctx, ball, x, y, r, expr, acc, tag, lookDir, isBlink, mouthOpen, t) {
   ctx.save();
-  ctx.translate(x, y);
+  const isAngry = expr === "angry" || expr === "furious";
+  const isLaugh = expr === "laughing";
+  const shakeX = isAngry ? Math.sin(t * 46) * r * 0.042 : 0;
+  ctx.translate(x + shakeX, y);
 
-  ctx.fillStyle = "rgba(10,14,24,0.36)";
+  ctx.fillStyle = "rgba(10,14,24,0.38)";
   ctx.beginPath();
   ctx.ellipse(0, r * 0.96, r * 0.82, r * 0.18, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  const bob = Math.abs(Math.sin(t * 5.2)) * r * 0.12;
-  const sy = 1 + mouthOpen * 0.04;
+  const bob = Math.abs(Math.sin(t * (isLaugh ? 11.5 : 5.2))) * r * (isLaugh ? 0.18 : 0.12);
+  const sy = 1 + mouthOpen * 0.045 + (isLaugh ? Math.sin(t * 23) * 0.03 : 0);
   const sx = 1 / Math.sqrt(sy);
   ctx.translate(0, -bob);
   ctx.scale(sx, sy);
@@ -662,11 +846,11 @@ function drawActor(ctx, ball, x, y, r, expr, acc, tag, lookDir, isBlink, mouthOp
   const eyR = isBlink ? r * 0.03 : r * (expr === "shocked" ? 0.25 : 0.20);
   for (const side of [-1, 1]) {
     const ex = side * eyeSep + lookDir * r * 0.06;
-    if (expr === "happy" && !isBlink) {
+    if ((expr === "happy" || isLaugh) && !isBlink) {
       ctx.strokeStyle = "#0f172a";
-      ctx.lineWidth = Math.max(3, r * 0.065);
+      ctx.lineWidth = Math.max(3.5, r * 0.075);
       ctx.beginPath();
-      ctx.arc(ex, eyeY + eyR * 0.2, exR, Math.PI * 1.1, Math.PI * 1.9);
+      ctx.arc(ex, eyeY + eyR * 0.25, exR, Math.PI * 1.1, Math.PI * 1.9);
       ctx.stroke();
     } else if ((expr === "smug" || expr === "suspicious") && !isBlink) {
       ctx.fillStyle = "#fcfdff";
@@ -695,21 +879,56 @@ function drawActor(ctx, ball, x, y, r, expr, acc, tag, lookDir, isBlink, mouthOp
         ctx.arc(ex + lookDir * r * 0.05, eyeY, r * (expr === "shocked" ? 0.045 : 0.075), 0, Math.PI * 2);
         ctx.fill();
       }
-      if (expr === "angry") {
+      if (isAngry) {
+        ctx.strokeStyle = "#0f172a";
+        ctx.lineWidth = Math.max(4, r * 0.07);
         ctx.beginPath();
-        ctx.moveTo(ex - side * exR * 1.0, eyeY - eyR * 0.4);
-        ctx.lineTo(ex + side * exR * 1.0, eyeY - eyR * 1.1);
+        ctx.moveTo(ex - side * exR * 1.05, eyeY - eyR * 0.35);
+        ctx.lineTo(ex + side * exR * 1.05, eyeY - eyR * 1.25);
         ctx.stroke();
       }
     }
   }
 
-  // Animated speaking / emotion mouth
+  // Comic anger cross mark or shocked sweat drop
+  if (isAngry) {
+    ctx.strokeStyle = "#ef4444";
+    ctx.lineWidth = Math.max(3, r * 0.055);
+    const vx = r * 0.48;
+    const vy = -r * 0.52;
+    ctx.beginPath();
+    ctx.arc(vx - r * 0.09, vy - r * 0.09, r * 0.08, 0, Math.PI * 0.6);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(vx + r * 0.09, vy + r * 0.09, r * 0.08, Math.PI, Math.PI * 1.6);
+    ctx.stroke();
+  } else if (expr === "shocked" || expr === "worried") {
+    ctx.fillStyle = "#38bdf8";
+    ctx.beginPath();
+    ctx.moveTo(r * 0.56, -r * 0.56);
+    ctx.quadraticCurveTo(r * 0.68, -r * 0.34, r * 0.56, -r * 0.26);
+    ctx.quadraticCurveTo(r * 0.44, -r * 0.34, r * 0.56, -r * 0.56);
+    ctx.fill();
+  }
+
+  // Animated speaking / laughing / emotion mouth
   const my = r * 0.28;
-  const mw = r * 0.25;
+  const mw = r * 0.27;
   ctx.strokeStyle = "#0f172a";
   ctx.lineWidth = Math.max(3, r * 0.042);
-  if (mouthOpen > 0.2) {
+  if (isLaugh) {
+    const mh = r * (0.18 + 0.08 * Math.abs(Math.sin(t * 15)));
+    ctx.fillStyle = "#7d182a";
+    ctx.beginPath();
+    ctx.arc(0, my - r * 0.05, mw * 0.95, 0, Math.PI);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#fb7185";
+    ctx.beginPath();
+    ctx.ellipse(0, my + mh * 0.35, mw * 0.45, mh * 0.32, 0, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (mouthOpen > 0.2) {
     const mh = r * (0.09 + 0.14 * mouthOpen);
     ctx.fillStyle = "#7d182a";
     ctx.beginPath();
@@ -795,13 +1014,13 @@ function drawActor(ctx, ball, x, y, r, expr, acc, tag, lookDir, isBlink, mouthOp
   ctx.restore();
 }
 
-// --- Real Spoken Voice-Over + Clean Music & Foley SFX (Zero Buzz, Zero Drone!) ---
-async function fetchBeatVoiceover(text, decodeCtx) {
+// --- Real Male Spoken Voice-Over + Clean Music & Foley SFX (Zero Buzz, Zero Drone!) ---
+async function fetchBeatVoiceover(text, voice, tone, decodeCtx) {
   for (let attempt = 0; attempt < 2; attempt++) {
     const ac = new AbortController();
     const timer = setTimeout(() => ac.abort(), 10000);
     try {
-      const url = `/api/tts?text=${encodeURIComponent(text)}&lang=en`;
+      const url = `/api/tts?text=${encodeURIComponent(text)}&lang=en&voice=${encodeURIComponent(voice)}&tone=${encodeURIComponent(tone || "excited")}`;
       const r = await fetch(url, { signal: ac.signal });
       if (!r.ok) continue;
       const ab = await r.arrayBuffer();
@@ -817,7 +1036,7 @@ async function fetchBeatVoiceover(text, decodeCtx) {
   return null;
 }
 
-async function prepareBeatTimings(beats, durationTarget) {
+async function prepareBeatTimings(beats, durationTarget, maleVoice) {
   const OfflineCtx = window.OfflineAudioContext || window.webkitOfflineAudioContext;
   const decodeCtx = new OfflineCtx(1, 48000, 48000);
   // Process up to 3 TTS requests at a time so long videos never hit rate-limits
@@ -826,7 +1045,8 @@ async function prepareBeatTimings(beats, durationTarget) {
   async function worker() {
     while (idx < beats.length) {
       const myIdx = idx++;
-      speechBufs[myIdx] = await fetchBeatVoiceover(beats[myIdx].text, decodeCtx);
+      const b = beats[myIdx];
+      speechBufs[myIdx] = await fetchBeatVoiceover(b.text, maleVoice, b.tone || "excited", decodeCtx);
     }
   }
   await Promise.all([worker(), worker(), worker()]);
@@ -1064,8 +1284,16 @@ function drawFrameToCanvas(ctx, w, h, story, plates, ballMap, ballR, tSec, timin
 
   for (const m of beat.markers || []) {
     const [mx, my] = toXY(m.lat, m.lon);
-    const col = m.kind === "battle" ? "#ea4335" : "#1a73e8";
+    const col = m.kind === "battle" ? "#ef4444" : "#2563eb";
     const pr = Math.max(12, w / 52);
+    // Pulsing radar ring around marker
+    const pulse = (tSec * 1.4) % 1;
+    ctx.strokeStyle = m.kind === "battle" ? `rgba(239,68,68,${(1 - pulse) * 0.75})` : `rgba(37,99,235,${(1 - pulse) * 0.75})`;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(mx, my - pr, pr * (1.2 + pulse * 2.2), 0, Math.PI * 2);
+    ctx.stroke();
+
     ctx.fillStyle = col;
     ctx.strokeStyle = "#ffffff";
     ctx.lineWidth = 3;
@@ -1476,10 +1704,11 @@ export async function runBrowserProduction({ resolution, fps, durationTarget, ca
 
   onProgress(5, "Selecting unique Countryballs story & verifying facts...");
   const story = await selectStory(durationTarget);
+  const maleVoice = MALE_VOICES[Math.floor(Math.random() * MALE_VOICES.length)];
 
-  onProgress(10, `Generating spoken English voice-over & Esri maps for "${story.topic_title}"...`);
+  onProgress(10, `Recording expressive male voice-over (${maleVoice}) & Esri maps for "${story.topic_title}"...`);
   const [{ timings, actualDuration, hasSpeech }, plates] = await Promise.all([
-    prepareBeatTimings(story.beats, durationTarget),
+    prepareBeatTimings(story.beats, durationTarget, maleVoice),
     Promise.all(story.beats.map((b) => buildMapPlate(b, story.is_historical, story.era_year, w, h))),
   ]);
   const ballR = Math.round(w * 0.165);

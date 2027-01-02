@@ -1,0 +1,9 @@
+{
+  "name": "country-balls-world",
+  "version": "1.4.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "msedge-tts": "^2.1.1"
+  }
+}

@@ -167,12 +167,45 @@ def health() -> Dict[str, Any]:
 
 
 @app.get("/api/tts")
-async def synthesize_tts_clip(text: str = Query(..., min_length=1, max_length=600), lang: str = Query("en")):
-    """Synthesize a short spoken MP3 clip for the browser studio engine."""
+async def synthesize_tts_clip(
+    text: str = Query(..., min_length=1, max_length=600),
+    lang: str = Query("en"),
+    voice: str = Query("en-US-GuyNeural"),
+    tone: str = Query("excited"),
+):
+    """Synthesize a spoken MP3 clip (Male Edge Neural Voice with Google TTS fallback)."""
     import urllib.parse
     import urllib.request
 
     safe_lang = re.sub(r"[^a-zA-Z-]", "", lang)[:10] or "en"
+    male_voices = {
+        "en-US-GuyNeural",
+        "en-US-AndrewNeural",
+        "en-US-BrianNeural",
+        "en-GB-RyanNeural",
+        "en-AU-WilliamNeural",
+    }
+    if safe_lang.startswith("en"):
+        try:
+            import edge_tts
+
+            v = voice if voice in male_voices else "en-US-GuyNeural"
+            prosody = {
+                "angry": ("+10%", "+6Hz"),
+                "funny": ("+11%", "+8Hz"),
+                "excited": ("+9%", "+5Hz"),
+                "dramatic": ("-3%", "-6Hz"),
+            }.get(tone, ("+4%", "+0Hz"))
+            comm = edge_tts.Communicate(text.strip(), v, rate=prosody[0], pitch=prosody[1])
+            buf = bytearray()
+            async for chunk in comm.stream():
+                if chunk.get("type") == "audio":
+                    buf.extend(chunk["data"])
+            if len(buf) > 200:
+                return Response(content=bytes(buf), media_type="audio/mpeg", headers={"X-TTS-Engine": "edge_male"})
+        except Exception:
+            pass
+
     words = text.strip().split()
     chunks: List[str] = []
     cur = ""
@@ -192,7 +225,7 @@ async def synthesize_tts_clip(text: str = Query(..., min_length=1, max_length=60
         req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0", "Referer": "https://translate.google.com/"})
         with urllib.request.urlopen(req, timeout=8) as r:
             out.extend(r.read())
-    return Response(content=bytes(out), media_type="audio/mpeg")
+    return Response(content=bytes(out), media_type="audio/mpeg", headers={"X-TTS-Engine": "google_fallback"})
 
 
 @app.get("/api/capabilities")
