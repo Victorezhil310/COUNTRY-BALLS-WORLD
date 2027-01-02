@@ -512,30 +512,52 @@ async function selectStory(durationTarget) {
   const eraLabel = isHist ? (era < 0 ? `c. ${Math.abs(era)} BCE` : `c. ${era}`) : "Modern Geography";
   const chars = [{ name: c1, iso2: iso1, accessory: "none" }, { name: c2, iso2: iso2, accessory: "none" }];
   const sents = wiki.sents.length ? wiki.sents : [`${wiki.title} shaped the geography and history of ${c1} and ${c2}.`];
-  const beats = sents.slice(0, Math.max(2, wantScenes - 1)).map((sent, i) => ({
-    stype: i % 2 === 0 ? "hybrid_map_balls" : isHist ? "battle_clash" : "animated_map",
-    text: sent,
-    sfx: isHist && i % 2 === 1 ? "cannon" : "whoosh",
-    zoom: 2.8 + (i % 3) * 0.7,
-    zt: 3.7 + (i % 3) * 0.7,
-    lat, lon,
-    focus: [c1, c2],
-    markers: [{ label: wiki.title.slice(0, 22), lat, lon, kind: isHist ? "battle" : "landmark" }],
-    actors: [
-      { name: c1, iso2: iso1, expr: isHist ? "heroic" : "curious", pos: "left", tag: i === 0 ? `${c1}!` : "", acc: "none" },
-      { name: c2, iso2: iso2, expr: "smug", pos: "right", tag: "", acc: "none" },
-    ],
-    kw: sent.split(/\s+/).filter((w) => w.length >= 6).slice(0, 2).map((w) => w.replace(/[.,!?]/g, "")),
-  }));
+  const exprPairs = [
+    ["angry", "shocked", "MY LAND!", "WAIT WHAT?!", "angry"],
+    ["smug", "laughing", "Easy win!", "HAHA! Sure!", "funny"],
+    ["heroic", "curious", "Watch this!", "How did that happen?", "excited"],
+    ["shocked", "smug", "NO WAY!", "100% True!", "dramatic"],
+  ];
+  const envs = [
+    isHist ? "battlefield" : "city",
+    Math.abs(lat) > 58 ? "arctic" : "mountains",
+    "ocean",
+    "map_tactical",
+  ];
+  const cams = ["pan_right", "zoom_in", "pan_left", "zoom_out"];
+  const beats = sents.slice(0, Math.max(2, wantScenes - 1)).map((sent, i) => {
+    const [e1, e2, t1, t2, tone] = exprPairs[i % exprPairs.length];
+    return {
+      stype: i % 3 === 1 ? "battle_clash" : i % 3 === 2 ? "animated_map" : "hybrid_map_balls",
+      env: envs[i % envs.length],
+      cam: cams[i % cams.length],
+      tone,
+      text: sent,
+      sfx: isHist && i % 2 === 1 ? "cannon" : i % 2 === 0 ? "ping" : "whoosh",
+      zoom: 2.8 + (i % 3) * 0.65,
+      zt: 3.6 + (i % 3) * 0.65,
+      lat, lon,
+      focus: [c1, c2],
+      markers: [{ label: wiki.title.slice(0, 22), lat, lon, kind: isHist ? "battle" : "landmark" }],
+      actors: [
+        { name: c1, iso2: iso1, expr: e1, pos: "left", tag: i === 0 ? `${c1}!` : t1, acc: "none" },
+        { name: c2, iso2: iso2, expr: e2, pos: "right", tag: t2, acc: "none" },
+      ],
+      kw: sent.split(/\s+/).filter((w) => w.length >= 6).slice(0, 2).map((w) => w.replace(/[.,!?]/g, "")),
+    };
+  });
   beats.push({
     stype: "hybrid_map_balls",
-    text: "That's 100% true history — hit like and subscribe for the next Countryballs map!",
+    env: "city",
+    cam: "zoom_out",
+    tone: "excited",
+    text: "That's 100% real history — smash like and subscribe for the next Countryballs map!",
     sfx: "sparkle",
     zoom: 2.6, zt: 3.3, lat, lon, focus: [c1, c2],
     markers: [{ label: wiki.title.slice(0, 22), lat, lon, kind: "landmark" }],
     actors: [
-      { name: c1, iso2: iso1, expr: "happy", pos: "left", tag: "Like & Subscribe!", acc: "none" },
-      { name: c2, iso2: iso2, expr: "heroic", pos: "right", tag: "See you next!", acc: "none" },
+      { name: c1, iso2: iso1, expr: "laughing", pos: "left", tag: "Like & Subscribe!", acc: "none" },
+      { name: c2, iso2: iso2, expr: "happy", pos: "right", tag: "See you next!", acc: "none" },
     ],
     kw: ["true", "like", "subscribe"],
   });
@@ -1227,6 +1249,86 @@ function buildSrtFromBeats(beats, timings) {
   return out;
 }
 
+function inferBeatEnv(beat, isHistorical) {
+  if (beat.env) return beat.env;
+  if (beat.stype === "battle_clash") return "battlefield";
+  if (Math.abs(beat.lat || 0) > 60) return "arctic";
+  if (isHistorical) return "desert";
+  return beat.stype === "animated_map" ? "ocean" : "city";
+}
+
+function drawSceneEnvironment(ctx, w, h, env, tSec) {
+  ctx.save();
+  if (env === "battlefield") {
+    // Warm tactical haze + rising battle embers
+    const g = ctx.createLinearGradient(0, h * 0.50, 0, h);
+    g.addColorStop(0, "rgba(127,29,29,0)");
+    g.addColorStop(1, "rgba(24,10,10,0.52)");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, h * 0.50, w, h * 0.50);
+    for (let i = 0; i < 14; i++) {
+      const ex = ((i * 97 + tSec * (28 + (i % 5) * 9)) % w);
+      const ey = h - (((tSec * (65 + (i % 4) * 18) + i * 83) % (h * 0.45)));
+      ctx.fillStyle = i % 2 === 0 ? "rgba(251,146,60,0.75)" : "rgba(250,204,21,0.65)";
+      ctx.beginPath();
+      ctx.arc(ex, ey, 2.2 + (i % 3), 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (env === "city") {
+    // Stylized city skyline horizon behind the Countryballs
+    ctx.fillStyle = "rgba(15,23,42,0.34)";
+    const base = h * 0.82;
+    const cols = 14;
+    const bw = w / cols;
+    for (let i = 0; i < cols; i++) {
+      const bh = ((i * 47 + 29) % 7 + 2) * (h * 0.018);
+      ctx.fillRect(i * bw, base - bh, bw + 1, h - (base - bh));
+    }
+  } else if (env === "arctic" || env === "mountains") {
+    // Crisp alpine mountain silhouettes + drifting snow
+    ctx.fillStyle = "rgba(241,245,249,0.28)";
+    ctx.beginPath();
+    ctx.moveTo(0, h * 0.82);
+    for (let i = 0; i <= 8; i++) {
+      const px = (i / 8) * w;
+      const py = i % 2 === 0 ? h * 0.80 : h * 0.68 - ((i * 19) % 30);
+      ctx.lineTo(px, py);
+    }
+    ctx.lineTo(w, h);
+    ctx.lineTo(0, h);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = "rgba(255,255,255,0.65)";
+    for (let i = 0; i < 16; i++) {
+      const sx = (i * 73 + Math.sin(tSec + i) * 20 + w) % w;
+      const sy = (tSec * 55 + i * 91) % h;
+      ctx.beginPath();
+      ctx.arc(sx, sy, 2.0 + (i % 2), 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (env === "ocean") {
+    // Shimmering water wave glints
+    ctx.strokeStyle = "rgba(186,230,253,0.32)";
+    ctx.lineWidth = 2.5;
+    for (let i = 0; i < 6; i++) {
+      const wy = h * (0.62 + i * 0.055);
+      const wx = ((tSec * 45 + i * 130) % (w + 120)) - 60;
+      ctx.beginPath();
+      ctx.moveTo(wx, wy);
+      ctx.quadraticCurveTo(wx + 25, wy - 6, wx + 50, wy);
+      ctx.stroke();
+    }
+  } else if (env === "desert") {
+    // Warm golden parchment atmosphere
+    const g = ctx.createLinearGradient(0, h * 0.55, 0, h);
+    g.addColorStop(0, "rgba(217,119,6,0)");
+    g.addColorStop(1, "rgba(120,53,15,0.40)");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, h * 0.55, w, h * 0.45);
+  }
+  ctx.restore();
+}
+
 function drawFrameToCanvas(ctx, w, h, story, plates, ballMap, ballR, tSec, timings, totalDuration) {
   let bi = story.beats.length - 1;
   for (let i = 0; i < timings.length; i++) {
@@ -1248,7 +1350,26 @@ function drawFrameToCanvas(ctx, w, h, story, plates, ballMap, ballR, tSec, timin
   const curScale = 1 + (zr - 1) * ease;
   const cw = plate.pw / curScale;
   const ch = plate.ph / curScale;
-  ctx.drawImage(plate.canvas, (plate.pw - cw) / 2, (plate.ph - ch) / 2, cw, ch, 0, 0, w, h);
+
+  // Dynamic camera pan choreography (never static center-only!)
+  const camMode = beat.cam || (bi % 3 === 0 ? "pan_right" : bi % 3 === 1 ? "pan_left" : "zoom_in");
+  const maxPanX = Math.max(0, (plate.pw - cw) * 0.42);
+  const maxPanY = Math.max(0, (plate.ph - ch) * 0.35);
+  let panX = 0;
+  let panY = 0;
+  if (camMode === "pan_right") panX = (ease - 0.5) * 2 * maxPanX;
+  else if (camMode === "pan_left") panX = (0.5 - ease) * 2 * maxPanX;
+  else if (camMode === "zoom_out") panY = (0.5 - ease) * maxPanY;
+  else panY = (ease - 0.5) * maxPanY;
+
+  const isFight = beat.stype === "battle_clash" && (beat.actors || []).length >= 2;
+  const clashImpulse = isFight ? Math.abs(Math.sin(bProg * Math.PI * 2)) : 0;
+  const shakeX = clashImpulse > 0.55 ? Math.sin(tSec * 58) * (w * 0.008) : 0;
+  const shakeY = clashImpulse > 0.55 ? Math.cos(tSec * 49) * (h * 0.005) : 0;
+
+  const sx0 = Math.max(0, Math.min(plate.pw - cw, (plate.pw - cw) / 2 + panX));
+  const sy0 = Math.max(0, Math.min(plate.ph - ch, (plate.ph - ch) / 2 + panY));
+  ctx.drawImage(plate.canvas, sx0, sy0, cw, ch, shakeX, shakeY, w, h);
 
   const toXY = (lat, lon) => {
     const [wx, wy] = lonLatToWorld(lon, lat);
@@ -1257,7 +1378,7 @@ function drawFrameToCanvas(ctx, w, h, story, plates, ballMap, ballR, tSec, timin
     else if (dx < -0.5) dx += 1;
     const px = plate.pw * 0.5 + dx * plate.worldPx;
     const py = plate.ph * 0.5 + (wy - plate.cyn) * plate.worldPx;
-    return [((px - (plate.pw - cw) / 2) / cw) * w, ((py - (plate.ph - ch) / 2) / ch) * h];
+    return [((px - sx0) / cw) * w + shakeX, ((py - sy0) / ch) * h + shakeY];
   };
 
   if (beat.route) {
@@ -1267,12 +1388,15 @@ function drawFrameToCanvas(ctx, w, h, story, plates, ballMap, ballR, tSec, timin
     const my = (sy + ey) / 2 - Math.max(30, Math.abs(ex - sx) * 0.2);
     const maxT = Math.min(1, bProg * 1.3);
     ctx.beginPath();
+    let tipX = sx, tipY = sy, prevTipX = sx, prevTipY = sy;
     for (let i = 0; i <= 28; i++) {
       const tt = (i / 28) * maxT;
       const bx = (1 - tt) ** 2 * sx + 2 * (1 - tt) * tt * mx + tt ** 2 * ex;
       const by = (1 - tt) ** 2 * sy + 2 * (1 - tt) * tt * my + tt ** 2 * ey;
       if (i === 0) ctx.moveTo(bx, by);
       else ctx.lineTo(bx, by);
+      prevTipX = tipX; prevTipY = tipY;
+      tipX = bx; tipY = by;
     }
     ctx.strokeStyle = "#ffffff";
     ctx.lineWidth = Math.max(6, w / 120);
@@ -1280,6 +1404,22 @@ function drawFrameToCanvas(ctx, w, h, story, plates, ballMap, ballR, tSec, timin
     ctx.strokeStyle = beat.route.style === "battle" ? "#ea4335" : "#1a73e8";
     ctx.lineWidth = Math.max(3, w / 200);
     ctx.stroke();
+
+    // Animated arrowhead at the tip of the route
+    if (maxT > 0.08) {
+      const ang = Math.atan2(tipY - prevTipY, tipX - prevTipX);
+      const head = Math.max(12, w / 48);
+      ctx.fillStyle = beat.route.style === "battle" ? "#ea4335" : "#1a73e8";
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(tipX, tipY);
+      ctx.lineTo(tipX - head * Math.cos(ang - 0.5), tipY - head * Math.sin(ang - 0.5));
+      ctx.lineTo(tipX - head * Math.cos(ang + 0.5), tipY - head * Math.sin(ang + 0.5));
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
   }
 
   for (const m of beat.markers || []) {
@@ -1317,16 +1457,19 @@ function drawFrameToCanvas(ctx, w, h, story, plates, ballMap, ballR, tSec, timin
     ctx.fillText(m.label, mx, my - pr * 2.2 - lh / 2);
   }
 
+  // Scene-specific environment & horizon atmosphere
+  drawSceneEnvironment(ctx, w, h, inferBeatEnv(beat, story.is_historical), tSec);
+
   const gBot = ctx.createLinearGradient(0, h * 0.56, 0, h);
   gBot.addColorStop(0, "rgba(10,14,26,0)");
   gBot.addColorStop(1, "rgba(10,14,26,0.48)");
   ctx.fillStyle = gBot;
   ctx.fillRect(0, h * 0.56, w, h * 0.44);
 
-  const isFight = beat.stype === "battle_clash" && (beat.actors || []).length >= 2;
   const stageY = h * 0.70;
   const mouthOpen = isSpeaking ? (0.25 + 0.55 * Math.abs(Math.sin(tSec * 14))) : 0.0;
   const isBlink = tSec % 3.2 > 2.95;
+  const entryHop = localT < 0.28 ? Math.sin((localT / 0.28) * Math.PI) * (ballR * 0.22) : 0;
 
   (beat.actors || []).forEach((a, ai) => {
     const ball = ballMap[a.iso2];
@@ -1336,8 +1479,15 @@ function drawFrameToCanvas(ctx, w, h, story, plates, ballMap, ballR, tSec, timin
       const lunge = Math.max(0, Math.sin(bProg * Math.PI * 2)) * (w * 0.11);
       ax += a.pos === "left" ? lunge : -lunge;
     }
-    drawActor(ctx, ball, ax, stageY, ballR * (beat.stype === "animated_map" ? 0.78 : 1), a.expr, a.acc, bProg > 0.16 ? a.tag : "", a.pos === "left" ? 0.6 : -0.6, isBlink, mouthOpen, tSec + ai);
+    const actorMouth = (ai === 0 || Math.floor(tSec * 1.2) % 2 === ai % 2) ? mouthOpen : mouthOpen * 0.25;
+    drawActor(ctx, ball, ax, stageY - entryHop, ballR * (beat.stype === "animated_map" ? 0.78 : 1), a.expr, a.acc, bProg > 0.14 ? a.tag : "", a.pos === "left" ? 0.6 : -0.6, isBlink, actorMouth, tSec + ai);
   });
+
+  // Smooth 0.18s scene-entry flash dissolve
+  if (localT < 0.18 && bi > 0) {
+    ctx.fillStyle = `rgba(255,255,255,${(1 - localT / 0.18) * 0.22})`;
+    ctx.fillRect(0, 0, w, h);
+  }
 
   if (isFight && Math.abs(Math.sin(bProg * Math.PI * 2)) > 0.4) {
     const cx = w / 2;
